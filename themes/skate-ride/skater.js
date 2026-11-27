@@ -131,6 +131,12 @@ export function makeSkater() {
       }
     });
     for (const n in PARENT) if (!bones[n] || !bones[PARENT[n]]) { console.warn('skater model: missing bone', n); return false; }
+    { let hw = 0, back = 0, th = 0; const hp = bindP.Hips, ux = Math.abs(bindP.LeftUpLeg.x - hp.x), v = V();
+      model.traverse(o => { if (!o.isSkinnedMesh) return; const P = o.geometry.attributes.position;
+        for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(o.bindMatrix); const dx = Math.abs(v.x - hp.x);
+          if (Math.abs(v.y - hp.y) < 0.035 && dx < 0.15) { hw = Math.max(hw, dx); back = Math.max(back, hp.z - v.z); }
+          if (Math.abs(v.y - (hp.y - 0.10)) < 0.02 && dx < 0.16) th = Math.max(th, dx); } });
+      R.hipR = THREE.MathUtils.clamp(hw - ux, 0.045, 0.11); R.buttR = 0.08; R.buttZ = Math.max(0.015, back - 0.08); R.thighR = THREE.MathUtils.clamp(th - ux, 0.045, 0.075); }
     const top = bindP.HeadTop_End ? bindP.HeadTop_End.y * 1.083 : 0.978;         // 頭頂骨再加頭髮
     for (const sd of ['Left', 'Right']) {
       const H = bindP[sd + 'Hand'], M1 = bindP[sd + 'HandMiddle1'], I1 = bindP[sd + 'HandIndex1'], P1b = bindP[sd + 'HandPinky1']; if (!H || !M1 || !I1 || !P1b) continue;
@@ -417,6 +423,44 @@ export function makeSkater() {
       else { setW(sd + 'ForeArm', qA.copy(R.W[sd + 'ForeArm']).premultiply(qS)); setW(sd + 'Hand', qA.copy(R.W[sd + 'Hand']).premultiply(qS)); }
     }
   }
+
+  // ── 手臂不穿進骨盆、臀、大腿 ──
+  // 身體的碰撞體（模型座標，跟著骨頭走；大小在載入時從綁定姿勢的網格量）：骨盆＝兩個髖關節之間的膠囊、臀＝骨盆後方的一顆球、
+  // 兩條大腿＝髖→膝上段的膠囊。前臂中點、手腕、手掌三個點拿去測；穿進去就把整條手臂繞肩膀往外轉到剛好離開（再留 2.5 公分給外套）。
+  // 只擋「往裡」的那一部分：沒穿就不動，擺錘的晃動照舊。推出去很快（不穿模）、放回來慢（不跳）。
+  const colS = { Left: Qn(), Right: Qn() }, cNeed = Qn(), cQ = Qn(), cButt = V(), cSh = V(), cPt = V(), cDir = V(), cBestP = V(), cBestD = V(), cT = V(), cT2 = V();
+  function capPen(p, a, b, rad, out) {                                             // 點 p 穿進膠囊 a–b（半徑 rad）多深；out＝往外推的方向
+    cT.subVectors(b, a); const l2 = cT.lengthSq(), tt = l2 > 1e-9 ? THREE.MathUtils.clamp(cT2.subVectors(p, a).dot(cT) / l2, 0, 1) : 0;
+    out.copy(p).sub(a).addScaledVector(cT, -tt); const dd = out.length(); out.multiplyScalar(1 / Math.max(dd, 1e-5)); return rad - dd;
+  }
+  function armCollide(dt) {
+    const S = R.S, mg = 0.025 / S;
+    for (const sd of ['Left', 'Right']) { fk(sd + 'UpLeg'); fk(sd + 'Leg'); }
+    delta(D0, 'Hips'); cButt.set(0, -0.01, -R.buttZ).applyQuaternion(D0).add(R.P.Hips);
+    const caps = [[R.P.LeftUpLeg, R.P.RightUpLeg, R.hipR], [cButt, cButt, R.buttR],
+      [R.P.LeftUpLeg, tv.lerpVectors(R.P.LeftUpLeg, R.P.LeftLeg, 0.6), R.thighR], [R.P.RightUpLeg, tv2.lerpVectors(R.P.RightUpLeg, R.P.RightLeg, 0.6), R.thighR],
+      [tv, R.P.LeftLeg, R.thighR * 0.78], [tv2, R.P.RightLeg, R.thighR * 0.78]];                       // 大腿下段到膝蓋：細一點
+    for (const sd of ['Left', 'Right']) {
+      for (const n of ['Shoulder', 'Arm', 'ForeArm', 'Hand']) fk(sd + n);
+      cSh.copy(R.P[sd + 'Arm']); const el = R.P[sd + 'ForeArm'], wr = R.P[sd + 'Hand'];
+      cNeed.identity();
+      for (let it = 0; it < 3; it++) {
+        let worst = 0;
+        for (let k = 0; k < 3; k++) {
+          // 測試點：前臂中點、手腕、手掌（手腕再往前 7 公分）；都先套上目前算出來的外推
+          if (k === 0) cPt.lerpVectors(el, wr, 0.5); else if (k === 1) cPt.copy(wr); else cPt.subVectors(wr, el).normalize().multiplyScalar(0.07 / S).add(wr);
+          cPt.sub(cSh).applyQuaternion(cNeed).add(cSh); const pr = (k === 2 ? 0.035 : 0.03) / S;
+          for (const c of caps) { const pen = capPen(cPt, c[0], c[1], c[2] + pr + mg, cDir); if (pen > worst) { worst = pen; cBestP.copy(cPt); cBestD.copy(cDir); } }
+        }
+        if (worst <= 1e-5) break;
+        ra.subVectors(cBestP, cSh).normalize(); rb.copy(cBestP).addScaledVector(cBestD, worst * 1.05).sub(cSh).normalize();
+        cNeed.premultiply(cQ.setFromUnitVectors(ra, rb));
+      }
+      const s = colS[sd], grow = Math.abs(cNeed.w) < Math.abs(s.w);                // 需要的角度變大＝正在穿：快推；變小：慢慢放
+      s.slerp(cNeed, 1 - Math.exp(-(grow ? 40 : 6) * dt));
+      if (Math.abs(s.w) < 0.99999) for (const n of ['Arm', 'ForeArm', 'Hand']) setW(sd + n, qA.copy(R.W[sd + n]).premultiply(s));
+    }
+  }
   // [姿勢欄位, 彈簧頻率 ω（越小越慢）, 阻尼比（<1 會過衝）]
   const SPR = [['hip', 16, 0.9], ['yaw', 13, 0.85], ['bend', 9.5, 0.7], ['twist', 8.5, 0.62], ['roll', 9, 0.7], ['hYaw', 7, 0.75], ['hPitch', 7, 0.8], ['hL', 6.2, 0.5], ['hR', 5.6, 0.5]], spr = {};
   const pony = { x: V(), v: V() }, pq = Qn(), pv = V();
@@ -568,6 +612,7 @@ export function makeSkater() {
     if (rig) poseRig(p, o, g, sit);
     if (useSk) { const wS = (1 - o.tuck) * (1 - st.brake) * (1 - st.stand) * (1 - sit); if (wS > 0.002) skateLayer(dt, t, o, smooth(wS)); else { skS.init = false; for (const n in skS.arm) skS.arm[n].init = false; } }
     if (useClips) seqUpdate(dt, t, o);
+    if (rig) armCollide(dt);
     if (rig && R.ponyU) {
       const sp = Math.min(1, o.speed / 14), wd = o.wind || 0.5, h = Math.min(dt, 0.05);
       // root 座標的目標位移（公尺）：風把頭髮往板尾（+Z）拖、往上飄一點；側向加速度把它甩向彎外
