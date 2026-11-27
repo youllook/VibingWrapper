@@ -122,10 +122,24 @@ export function makeSkater() {
         const soft = new THREE.DataTexture(ramp, 32, 1, THREE.RedFormat); soft.minFilter = soft.magFilter = THREE.LinearFilter; soft.needsUpdate = true;
         if (m.map) m.map.anisotropy = 4;
         o.material = new THREE.MeshToonMaterial({ map: m.map, gradientMap: soft, side: THREE.DoubleSide, transparent: false, depthWrite: true }); m.dispose();
+        { const P = o.geometry.attributes.position, w = new Float32Array(P.count), v = V(), hd = bones.Head ? bones.Head.getWorldPosition(V()) : V(0, 0.84, 0); let nP = 0;
+          for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(o.bindMatrix); const back = hd.z - v.z, up = v.y - hd.y;
+            w[i] = smooth((back - 0.055) / 0.07) * smooth((up + 0.06) / 0.05) * smooth((0.11 - Math.abs(v.x - hd.x)) / 0.04); if (w[i] > 0.01) nP++; }
+          o.geometry.setAttribute('aPony', new THREE.BufferAttribute(w, 1)); R.ponyN = nP;
+          R.ponyU = { value: V() }; R.ponyInv = new THREE.Matrix3().setFromMatrix4(new THREE.Matrix4().copy(o.bindMatrix).invert());
+          o.material.onBeforeCompile = sh => { sh.uniforms.uPony = R.ponyU; sh.vertexShader = 'attribute float aPony; uniform vec3 uPony;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  transformed += uPony*aPony*aPony;'); }; }
       }
     });
     for (const n in PARENT) if (!bones[n] || !bones[PARENT[n]]) { console.warn('skater model: missing bone', n); return false; }
     const top = bindP.HeadTop_End ? bindP.HeadTop_End.y * 1.083 : 0.978;         // 頭頂骨再加頭髮
+    for (const sd of ['Left', 'Right']) {
+      const H = bindP[sd + 'Hand'], M1 = bindP[sd + 'HandMiddle1'], I1 = bindP[sd + 'HandIndex1'], P1b = bindP[sd + 'HandPinky1']; if (!H || !M1 || !I1 || !P1b) continue;
+      const nrm = V().subVectors(I1, P1b).cross(V().subVectors(M1, H)).normalize(); if (nrm.z < 0) nrm.negate();   // 掌心朝前（A-pose 的手掌面向正面）
+      ['Index', 'Middle', 'Ring', 'Pinky', 'Thumb'].forEach((f, fi) => { for (let j = 1; j <= 3; j++) {
+        const n = sd + 'Hand' + f + j, b = bones[n], c = bindP[sd + 'Hand' + f + (j + 1)]; if (!b || !c) continue;
+        const dir = V().subVectors(c, bindP[n]).normalize(), ax = V().crossVectors(dir, nrm).normalize(), ang = (f === 'Thumb' ? 0.25 : 0.45 + 0.09 * fi) * (j === 1 ? 0.8 : 1);
+        const Wb = bindQ[n], dq = Wb.clone().invert().multiply(Qn().setFromAxisAngle(ax, ang)).multiply(Wb); b.quaternion.multiply(dq); } });
+    }
     R.S = height / top; R.bones = bones; R.bindQ = bindQ; R.bindP = bindP; R.bindL = {}; for (const n in bones) R.bindL[n] = bones[n].quaternion.clone();
     const len = (a, b) => bindP[a].distanceTo(bindP[b]);
     R.thigh = len('LeftUpLeg', 'LeftLeg'); R.shin = len('LeftLeg', 'LeftFoot'); R.uarm = len('LeftArm', 'LeftForeArm'); R.farm = len('LeftForeArm', 'LeftHand');
@@ -302,7 +316,10 @@ export function makeSkater() {
       if (s.rail > 0) { board.position.lerp(rb.set(s.seatX - 0.22, 0.395, s.seatZ + 0.85), s.rail); board.quaternion.slerp(bq2.setFromEuler(eul.set(HALF - 0.2, -HALF, 0, 'YXZ')), s.rail); }
     }
   }
-  const st = { seq: 'ride', off: false, snapSit: false, px: 0, pz: 0, brake: 0, stand: 0, look: 0, sit: 0, sitE: 0, pushW: 0, pushing: false, phase: 0, left: 0, drive: 0, wave: 0, nextWave: 5, spin: 0, height: 1.5, flap: 0 };
+  // [姿勢欄位, 彈簧頻率 ω（越小越慢）, 阻尼比（<1 會過衝）]
+  const SPR = [['hip', 16, 0.9], ['yaw', 13, 0.85], ['bend', 9.5, 0.7], ['twist', 8.5, 0.62], ['roll', 9, 0.7], ['hYaw', 7, 0.75], ['hPitch', 7, 0.8], ['hL', 6.2, 0.5], ['hR', 5.6, 0.5]], spr = {};
+  const pony = { x: V(), v: V() }, pq = Qn(), pv = V();
+  const st = { dcv: 0, acc: 0, cv0: null, v0: null, bumpD: 0, bump: 0, glanceT: 6, seq: 'ride', off: false, snapSit: false, px: 0, pz: 0, brake: 0, stand: 0, look: 0, sit: 0, sitE: 0, pushW: 0, pushing: false, phase: 0, left: 0, drive: 0, wave: 0, nextWave: 5, spin: 0, height: 1.5, flap: 0 };
   const chest = V(0, 1.1, 0);
 
   // 開始蹬地 n 下（已經在蹬就不重來）
@@ -318,10 +335,12 @@ export function makeSkater() {
     else { st.sit = Math.min(1, Math.max(0, st.sit + (o.sit ? dt : -dt) / 1.8)); st.off = st.sit > 0.02; }
     st.sitE = smooth(st.sit);
     // 蹬地：一下 0.82 秒，前 48% 腳在地上往後撥
-    const T = 0.82;
+    // 蹬地一下＝伸腳 0.2 秒 → 著地往後撥 → 抬起收回 0.36 秒。著地時腳相對地面不動：在板的座標裡以板速往後走
+    //（板速超過 2.5 m/s 後只跟一部分，不然一兩格就撥完、看不到動作）
+    const vf = Math.max(1.3, o.speed < 2.5 ? o.speed : 2.5 + 0.22 * (o.speed - 2.5)), tC = 0.7 / vf, T = 0.2 + tC + 0.36;
     if (st.pushing) { st.phase += dt / T; if (st.phase >= 1) { st.phase -= 1; if (--st.left <= 0) st.pushing = false; } }
     st.pushW += ((st.pushing ? 1 : 0) - st.pushW) * k(st.pushing ? 7 : 5);
-    const ph = st.phase, contact = ph < 0.48, u = contact ? ph / 0.48 : (ph - 0.48) / 0.52;
+    const ph = st.phase, tp = ph * T, reach = tp < 0.2, contact = !reach && tp < 0.2 + tC, u = reach ? tp / 0.2 : contact ? (tp - 0.2) / tC : (tp - 0.2 - tC) / 0.36;
     st.drive = st.pushing && contact ? Math.sin(Math.PI * u) : 0;
 
     // ── 姿勢混合 ──
@@ -332,14 +351,40 @@ export function makeSkater() {
     P0.hip[1] -= 0.045 * Math.abs(cv) * live; P0.hip[0] += 0.03 * cv * live; P0.bend += 0.08 * cv * live; P0.twist += 0.12 * cv * live;
     P0.hL[0] -= 0.10 * live * (0.5 + 0.5 * cv); P0.hL[1] += 0.10 * live * (0.5 + 0.5 * cv); P0.hL[2] -= 0.06 * cv * live;
     P0.hR[0] += 0.10 * live * (0.5 - 0.5 * cv); P0.hR[1] += 0.10 * live * (0.5 - 0.5 * cv); P0.hR[2] += 0.06 * cv * live;
+    {
+      const dcv = st.cv0 == null ? 0 : (cv - st.cv0) / Math.max(dt, 1e-3); st.cv0 = cv; st.dcv += (THREE.MathUtils.clamp(dcv, -3, 3) - st.dcv) * k(8);
+      const acc = st.v0 == null ? 0 : (o.speed - st.v0) / Math.max(dt, 1e-3); st.v0 = o.speed; st.acc += (THREE.MathUtils.clamp(acc, -4, 4) - st.acc) * k(4);
+      const lead = THREE.MathUtils.clamp(cv + st.dcv * 0.35, -1.3, 1.3), ex = Math.abs(cv);
+      // 髖與肩反向擰；彎中段壓膝、出彎（曲率在減小）時伸起來；頭先看向彎的出口
+      P0.yaw -= 0.16 * cv * live; P0.twist += 0.34 * cv * live; P0.hYaw += 0.30 * lead * live;
+      P0.hip[1] -= 0.035 * ex * live - 0.03 * THREE.MathUtils.clamp(-Math.sign(cv) * st.dcv * 0.5, 0, 1) * live;
+      // 傾斜從腳踝與板來，上身比板直一點（側站時「往板的側邊倒」＝上身的前後彎）
+      P0.bend -= o.lean * 0.32 * (-Math.sin(P0.yaw)) * live;
+      // 外側的手張開高一點找平衡、內側（拖在後面）的手低
+      P0.hL[0] -= 0.07 * Math.max(cv, 0) * live; P0.hL[1] += 0.10 * Math.max(cv, 0) * live - 0.04 * Math.max(-cv, 0) * live;
+      P0.hR[0] += 0.07 * Math.max(-cv, 0) * live; P0.hR[1] += 0.10 * Math.max(-cv, 0) * live - 0.04 * Math.max(cv, 0) * live;
+      // 加速身體往前、煞車往後（板的前後＝她的左右）
+      P0.hip[2] -= 0.022 * st.acc; P0.roll = (P0.roll || 0) + 0.035 * st.acc * (-Math.sin(P0.yaw));
+      // 路面的小顛簸：膝蓋吸掉（板在抖、骨盆幾乎不動）
+      st.bumpD += o.speed * dt; const bump = (Math.sin(st.bumpD * 3.1) * Math.sin(st.bumpD * 0.73 + 1) + 0.5 * Math.sin(st.bumpD * 7.9)) * Math.min(1, o.speed / 9);
+      st.bump = bump * 0.006; P0.hip[1] -= bump * 0.004;
+      // 呼吸、重心在兩腳間慢慢換、偶爾轉頭看一眼海
+      const br = Math.sin(t * 1.5); P0.bend += br * 0.012; P0.hL[1] += br * 0.008; P0.hR[1] += br * 0.008;
+      P0.hip[2] += Math.sin(t * 0.37) * 0.018 * (1 - o.tuck); P0.hip[0] += Math.sin(t * 0.23 + 1) * 0.008;
+      st.glanceT -= dt; if (st.glanceT < -1.8) st.glanceT = 7 + (Math.sin(t * 7.7) * 0.5 + 0.5) * 7;
+      const gl = st.glanceT < 0 ? smooth(Math.min(-st.glanceT * 2.5, (1.8 + st.glanceT) * 2.5, 1)) : 0;
+      P0.hYaw += (0.05 - P0.hYaw) * gl * (1 - o.tuck) * run + Math.sin(t * 0.41) * 0.05; P0.hPitch += Math.sin(t * 0.29) * 0.025;
+    }
     P0.hip[1] += Math.sin(t * 1.9) * 0.006;
     if (st.pushW > 0.002) {
       mixPose(P1, POSE.push, POSE.push, 0);
-      const sw = Math.cos(ph * Math.PI * 2);
-      if (contact) { P1.fB[2] = -0.2 + 0.72 * u; P1.fB[1] = 0; P1.fB[4] = 0.5 * smooth((u - 0.6) / 0.4); }
-      else { P1.fB[2] = 0.52 - 0.72 * smooth(u); P1.fB[1] = 0.03 + 0.15 * Math.sin(Math.PI * u); P1.fB[4] = 0.5 * (1 - u); }
-      P1.hip[1] -= 0.075 * (contact ? Math.sin(Math.PI * u) : 0); P1.hip[2] += 0.04 * sw; P1.bend += 0.08 * (contact ? Math.sin(Math.PI * u) : 0);
-      P1.hL[2] += 0.16 * sw; P1.hR[2] -= 0.2 * sw; P1.hR[1] += 0.05; P1.twist += 0.15 * sw;
+      const cyc = contact ? Math.sin(Math.PI * u) : 0, sw = reach ? -smooth(u) : contact ? -1 + 2 * u : 1 - smooth(u);   // 腳在前 −1 … 腳在後 +1
+      if (reach) { P1.fB[2] = 0.12 - 0.36 * smooth(u); P1.fB[1] = 0.02 + 0.09 * Math.sin(Math.PI * u); P1.fB[4] = -0.15 * u; }
+      else if (contact) { P1.fB[2] = -0.24 + 0.7 * u; P1.fB[1] = 0; P1.fB[4] = 0.55 * smooth((u - 0.55) / 0.45); }
+      else { P1.fB[2] = 0.46 - 0.34 * smooth(u); P1.fB[1] = 0.03 + 0.16 * Math.sin(Math.PI * u); P1.fB[4] = 0.55 * (1 - u); }
+      // 前腿先蹲、撥的時候上身往前壓、手臂反向擺
+      P1.hip[1] -= 0.06 * (reach ? smooth(u) : contact ? 1 - 0.5 * u : 0.5 * (1 - u)); P1.hip[2] -= 0.04 * sw; P1.bend += 0.05 + 0.16 * cyc;
+      P1.hL[2] += 0.17 * sw; P1.hL[1] += 0.04 * Math.abs(sw); P1.hR[2] -= 0.22 * sw; P1.hR[1] += 0.05; P1.twist += 0.18 * sw;
       mixPose(P0, P0, P1, st.pushW);
     }
     if (st.brake > 0.002) { mixPose(P1, POSE.brake, POSE.brake, 0); P1.fB[2] += Math.sin(t * 31) * 0.006; P1.hL[1] += Math.sin(t * 5) * 0.03; P1.hR[1] -= Math.sin(t * 5) * 0.03; mixPose(P0, P0, P1, st.brake); }
@@ -361,6 +406,16 @@ export function makeSkater() {
       P1.hYaw = Math.sin(t * 0.23) * 0.5 + Math.sin(t * 0.11 + 1) * 0.25; P1.hPitch = 0.06 + Math.sin(t * 0.17) * 0.05; P1.bend += Math.sin(t * 0.9) * 0.012;
       mixPose(P0, P0, P1, st.sitE);
       P0.hip[1] += Math.sin(Math.PI * st.sitE) * 0.2;                              // 換位置時小跳一下
+    }
+    for (const [key, w0, z0] of SPR) {
+      const tg = P0[key], arr = typeof tg !== 'number', n = arr ? tg.length : 1, s = spr[key] || (spr[key] = { x: new Float32Array(n), v: new Float32Array(n), init: false });
+      const hard = st.sitE > 0.02 && !useClips ? 3 : 1, w = w0 * hard, h = Math.min(dt, 0.05);
+      for (let i = 0; i < n; i++) {
+        const target = arr ? tg[i] : tg; if (!s.init) { s.x[i] = target; s.v[i] = 0; }
+        s.v[i] += (w * w * (target - s.x[i]) - 2 * z0 * w * s.v[i]) * h; s.x[i] += s.v[i] * h;
+        if (arr) tg[i] = s.x[i]; else P0[key] = s.x[i];
+      }
+      s.init = true;
     }
     const p = P0, sit = useClips ? 0 : st.sitE;                                // 有真模型＋走路片段時，護欄那一段全交給片段
 
@@ -408,6 +463,17 @@ export function makeSkater() {
     st.height = 0.5 + p.hip[1] * (1 - 0.35 * o.tuck);
     if (rig) poseRig(p, o, g, sit);
     if (useClips) seqUpdate(dt, t, o);
+    if (rig && R.ponyU) {
+      const sp = Math.min(1, o.speed / 14), wd = o.wind || 0.5, h = Math.min(dt, 0.05);
+      // root 座標的目標位移（公尺）：風把頭髮往板尾（+Z）拖、往上飄一點；側向加速度把它甩向彎外
+      pv.set(-(o.carve || 0) * 0.05 + Math.sin(t * 3.1) * 0.012 * wd, 0.05 * sp + Math.sin(t * 9.3) * 0.012 * (sp + 0.3 * wd), 0.13 * sp + 0.02 * wd + Math.sin(t * 11.7 + 1) * 0.02 * (sp + 0.3 * wd));
+      pv.applyAxisAngle(UP, -(root.rotation.y - o.yaw));
+      pony.v.addScaledVector(pv.sub(pony.x), 70 * h).multiplyScalar(Math.exp(-5 * h)); pony.x.addScaledVector(pony.v, h);
+      // root → 模型座標（轉 180°、除以放大倍率）→ 扣掉頭骨相對綁定的轉動 → 網格的原始座標
+      pv.set(-pony.x.x / R.S, pony.x.y / R.S, -pony.x.z / R.S).applyQuaternion(pq.copy(R.bindQ.Head).invert().premultiply(R.W.Head).invert()).applyMatrix3(R.ponyInv);
+      R.ponyU.value.copy(pv);
+    }
+    if (st.seq === 'ride' && st.sitE < 0.01) board.position.y += st.bump;        // 板跟著路面的小顛簸抖
   }
   update(0, 0, { speed: 0, spin: 0, yaw: 0, pitch: 0, lean: 0, carve: 0, tuck: 0, braking: false, stopped: false, look: false, sit: 0, dRail: 3 });
   return { root, board, body, update, st, chest, startPush, mat, attachModel, attachClips, get rig() { return rig; }, R, SQ };

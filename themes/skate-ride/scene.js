@@ -216,7 +216,7 @@ function tick(dt) {
   skater.update(dt, sim.t, {
     speed: v, spin: v * dt / 0.029, yaw: -heading, pitch: Math.atan((roadE1(dP) - GRADE) * cT), lean: sim.lean,
     carve: THREE.MathUtils.clamp(latAcc / 3.5, -1, 1), tuck: c.tuck * Math.min(1, v / 6), braking, stopped,
-    look: states.state === 'waiting', sit: states.state === 'absent' && v < 0.05, dRail,
+    look: states.state === 'waiting', sit: states.state === 'absent' && v < 0.05, dRail, wind: c.wind,
   });
   skater.root.updateMatrix();
   chestW.copy(skater.chest).applyMatrix4(skater.root.matrix);
