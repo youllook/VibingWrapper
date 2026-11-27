@@ -126,7 +126,7 @@ export function makeSkater() {
     });
     for (const n in PARENT) if (!bones[n] || !bones[PARENT[n]]) { console.warn('skater model: missing bone', n); return false; }
     const top = bindP.HeadTop_End ? bindP.HeadTop_End.y * 1.083 : 0.978;         // 頭頂骨再加頭髮
-    R.S = height / top; R.bones = bones; R.bindQ = bindQ; R.bindP = bindP;
+    R.S = height / top; R.bones = bones; R.bindQ = bindQ; R.bindP = bindP; R.bindL = {}; for (const n in bones) R.bindL[n] = bones[n].quaternion.clone();
     const len = (a, b) => bindP[a].distanceTo(bindP[b]);
     R.thigh = len('LeftUpLeg', 'LeftLeg'); R.shin = len('LeftLeg', 'LeftFoot'); R.uarm = len('LeftArm', 'LeftForeArm'); R.farm = len('LeftForeArm', 'LeftHand');
     R.ankle = bindP.LeftFoot.y * R.S; R.reach = (R.uarm + R.farm) * R.S;
@@ -192,8 +192,117 @@ export function makeSkater() {
       aim(sd + 'Arm', sd + 'ForeArm', D0, rdir.subVectors(rb, ra).normalize(), rp, D1);
       aim(sd + 'ForeArm', sd + 'Hand', D1, rdir.subVectors(rc, rb).normalize(), null, D2);
     }
+    for (const n of ['LeftHand', 'RightHand', 'LeftToeBase', 'RightToeBase']) { B[n].quaternion.copy(R.bindL[n]); (R.W[n] || (R.W[n] = Qn())).copy(R.W[n.includes('Hand') ? n.replace('Hand', 'ForeArm') : n.replace('ToeBase', 'Foot')]).multiply(R.bindL[n]); }
   }
-  const st = { brake: 0, stand: 0, look: 0, sit: 0, sitE: 0, pushW: 0, pushing: false, phase: 0, left: 0, drive: 0, wave: 0, nextWave: 5, spin: 0, height: 1.5, flap: 0 };
+
+  // ── 走路／坐下／坐著／站起：models/walk-clips.json（從健力健身房 2 的 MotionBricks 動作烘出來的）──
+  // 資料是「每根骨頭相對靜止姿勢的世界轉動」＋髖部位置（除以站立髖高），跟骨架比例無關：
+  // 她的骨頭朝向 = 繞 Y 的走向 · 片段的轉動 · C · 綁定朝向，C 把她的骨頭靜止方向對到原骨架的（兩副 Mixamo 骨架的 A-pose 不一樣）。
+  // 片段都是原地播；地面位移另外算：Walk 用片段原速（不滑步），SitDown／StandUp 用 mb-root 的每格 [x, z, 轉向]（錨點＝座位）。
+  // 順序：停在板旁 → 拎起板子走到護欄 → 轉身坐下（板子靠在護欄）→ 坐著 → 站起 → 走回去 → 放下板子、踩上去。
+  let CL = null;
+  const SQ = { cw: 0, carry: 0, rail: 0, x: 0, z: 0, phi: 0, cur: null, prev: null, xf: 1, fade: 0.3, dist: 0, len: 1, dx: 1, dz: 0, x0: 0, z0: 0, seatX: 3, seatZ: 0, phiW: 0, phiE: 0, ex: 0, ez: 0, hop: 0 };
+  const SEAT_Y = 0.9, WALK_TS = 0.85, BY = -HALF, PHI_BOARD = Math.atan2(0.48, -0.88);   // 護欄上的髖高；走路放慢一點；坐著面向路；板上站姿的朝向
+  let bufA, bufB, procW; const hA = V(), hB = V(), qY = Qn(), qC = Qn(), hand = V();
+  const qAddL = Qn().setFromAxisAngle(V(0, 0, 1), -0.3), qAddR = Qn().setFromAxisAngle(V(0, 0, 1), 0.3);
+  function attachClips(data) {
+    if (!rig) return false;
+    const idx = {}; data.bones.forEach((b, i) => { idx[b] = i; });
+    for (const b of data.bones) if (!R.bones[b]) { console.warn('walk clips: missing bone', b); return false; }
+    PARENT.LeftToeBase = 'LeftFoot'; PARENT.RightToeBase = 'RightFoot';
+    const CHILD = {}; for (const n in PARENT) if (!/Shoulder$|UpLeg$/.test(n) || true) CHILD[PARENT[n]] = CHILD[PARENT[n]] || n;
+    Object.assign(CHILD, { Hips: 'Spine', Spine2: 'Neck' });
+    // CB＝C·綁定朝向（軀幹不修，四肢把她的靜止方向對到原骨架的）
+    data.CB = data.bones.map(b => {
+      const q = Qn(), ld = data.restDir[b], ch = CHILD[b];
+      if (ld && ch && !/^(Hips|Spine|Spine1|Spine2|Neck)$/.test(b)) q.setFromUnitVectors(ra.subVectors(R.bindP[ch], R.bindP[b]).normalize(), rb.set(ld[0], ld[1], ld[2]));
+      return q.multiply(R.bindQ[b]);
+    });
+    data.hipM = R.bindP.Hips.y; data.k = R.bindP.Hips.y * R.S / data.hipH;       // 髖高（模型單位）；位移照髖高比例縮放
+    data.walkV = data.walkSpeed * data.k * WALK_TS;
+    const hst = 0.953 * data.hipM * R.S, sitY = data.clips.Sit.hips[1] * data.hipM * R.S; data.hst = hst; data.ky = (hst - SEAT_Y) / (hst - sitY);   // 護欄比凳子高：把下沉量壓小
+    for (const c of Object.values(data.clips)) { c.q = Float32Array.from(c.q); c.hips = Float32Array.from(c.hips); }
+    bufA = new Float32Array(data.bones.length * 4); bufB = new Float32Array(data.bones.length * 4); procW = data.bones.map(() => Qn());
+    CL = data; return true;
+  }
+  function play(name, loop, fade, speed = 1) { SQ.prev = SQ.cur; SQ.cur = { name, t: 0, loop, speed }; SQ.xf = fade > 0 && SQ.prev ? 0 : 1; SQ.fade = fade || 1; }
+  function evalClip(c, out, h) {
+    const cl = CL.clips[c.name], tt = c.loop ? c.t % cl.dur : Math.min(c.t, cl.dur), f = tt * CL.fps, i = Math.min(Math.floor(f), cl.frames - 2), u = f - i, n = out.length, q = cl.q, a0 = i * n, b0 = a0 + n;
+    for (let j = 0; j < n; j += 4) {
+      const ax = q[a0 + j], ay = q[a0 + j + 1], az = q[a0 + j + 2], aw = q[a0 + j + 3]; let bx = q[b0 + j], by = q[b0 + j + 1], bz = q[b0 + j + 2], bw = q[b0 + j + 3];
+      if (ax * bx + ay * by + az * bz + aw * bw < 0) { bx = -bx; by = -by; bz = -bz; bw = -bw; }
+      out[j] = ax + (bx - ax) * u; out[j + 1] = ay + (by - ay) * u; out[j + 2] = az + (bz - az) * u; out[j + 3] = aw + (bw - aw) * u;
+    }
+    const H = cl.hips; h.set(H[i * 3] + (H[i * 3 + 3] - H[i * 3]) * u, H[i * 3 + 1] + (H[i * 3 + 4] - H[i * 3 + 1]) * u, H[i * 3 + 2] + (H[i * 3 + 5] - H[i * 3 + 2]) * u).multiplyScalar(CL.hipM);
+    if (c.name !== 'Walk') h.y = (CL.hst - (CL.hst - h.y * R.S) * CL.ky) / R.S;
+  }
+  function seatRoot(root, tt) {                                                    // mb-root 的 [x, z, 轉向]（座位座標）→ root 座標
+    const f = THREE.MathUtils.clamp(tt * CL.fps, 0, root.length - 1), i = Math.min(Math.floor(f), root.length - 2), u = f - i, A = root[i], B = root[i + 1], k = CL.k;
+    SQ.x = SQ.seatX - (A[1] + (B[1] - A[1]) * u) * k; SQ.z = SQ.seatZ + (A[0] + (B[0] - A[0]) * u) * k; SQ.phi = BY + A[2] + (B[2] - A[2]) * u;
+  }
+  const angLerp = (a, b, t) => a + (((b - a + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI) * t;
+  function seatSetup(o) {                                                          // 從現在站的地方直直走到「坐下」片段的起點：座位沿路的位置由此決定
+    const r0 = CL.clips.SitDown.root[0], k = CL.k; SQ.phiW = BY + r0[2];
+    SQ.x0 = pelvis.position.x; SQ.z0 = pelvis.position.z; SQ.seatX = o.dRail + 0.02; SQ.dx = Math.sin(SQ.phiW); SQ.dz = Math.cos(SQ.phiW);
+    SQ.len = Math.max(0.3, (SQ.seatX - r0[1] * k - SQ.x0) / SQ.dx); SQ.seatZ = SQ.z0 + SQ.dz * SQ.len - r0[0] * k;
+  }
+  function seqUpdate(dt, t, o) {
+    const s = SQ, sd = CL.clips.SitDown, su = CL.clips.StandUp;
+    if (st.snapSit) { st.snapSit = false; if (o.sit) { seatSetup(o); st.seq = 'sit'; s.cur = null; play('Sit', true, 0); s.cw = s.carry = s.rail = 1; st.sit = 1; } }
+    if (s.cur) { s.cur.t += dt * s.cur.speed; if (s.prev) s.prev.t += dt * s.prev.speed; s.xf = Math.min(1, s.xf + dt / s.fade); }
+    switch (st.seq) {
+      case 'ride': if (o.sit && o.stopped && st.stand > 0.9) { seatSetup(o); st.seq = 'toRail'; s.cur = null; play('Walk', true, 0, WALK_TS); s.dist = 0; } break;
+      case 'toRail':
+        s.cw = Math.min(1, s.cw + dt / 0.35); s.carry = Math.min(1, s.carry + dt / 0.6); s.dist += CL.walkV * dt * s.cw;
+        s.x = s.x0 + s.dx * s.dist; s.z = s.z0 + s.dz * s.dist; s.phi = s.phiW;
+        if (s.dist >= s.len) { st.seq = 'sitdown'; play('SitDown', false, 0.25); }
+        break;
+      case 'sitdown': seatRoot(sd.root, s.cur.t); s.rail = smooth((s.cur.t - 0.7) / 0.9); if (s.cur.t >= sd.dur) { st.seq = 'sit'; play('Sit', true, 0.3); } break;
+      case 'sit': s.x = s.seatX; s.z = s.seatZ; s.phi = BY; s.rail = 1; if (!o.sit) { st.seq = 'standup'; play('StandUp', false, 0.3); } break;
+      case 'standup':
+        seatRoot(su.root, s.cur.t); s.rail = 1 - smooth((s.cur.t - 0.2) / 0.9);
+        if (s.cur.t >= su.dur) { st.seq = 'toBoard'; play('Walk', true, 0.3, WALK_TS); s.ex = s.x; s.ez = s.z; s.phiE = s.phi; s.dist = 0; s.len = Math.max(0.2, Math.hypot(s.x0 - s.x, s.z0 - s.z)); s.dx = (s.x0 - s.x) / s.len; s.dz = (s.z0 - s.z) / s.len; }
+        break;
+      case 'toBoard': {
+        s.dist += CL.walkV * dt; s.x = s.ex + s.dx * s.dist; s.z = s.ez + s.dz * s.dist;
+        s.phi = angLerp(angLerp(s.phiE, Math.atan2(s.dx, s.dz), smooth(s.dist / 0.6)), PHI_BOARD, smooth((s.dist - (s.len - 0.7)) / 0.7));
+        if (s.dist >= s.len) st.seq = 'mount';
+        break; }
+      case 'mount': s.cw = Math.max(0, s.cw - dt / 0.4); s.carry = Math.max(0, s.carry - dt / 0.35); if (s.cw <= 0) { st.seq = 'ride'; s.cur = s.prev = null; } break;
+    }
+    st.off = st.seq !== 'ride';
+    const w = smooth(s.cw);
+    if (w > 0 && s.cur) {
+      evalClip(s.cur, bufA, hA);
+      if (s.xf < 1 && s.prev) { evalClip(s.prev, bufB, hB); const x = smooth(s.xf); for (let j = 0; j < bufA.length; j += 4) { const sg = bufA[j] * bufB[j] + bufA[j + 1] * bufB[j + 1] + bufA[j + 2] * bufB[j + 2] + bufA[j + 3] * bufB[j + 3] < 0 ? -1 : 1; for (let m = 0; m < 4; m++) bufA[j + m] = bufB[j + m] + (bufA[j + m] * sg - bufB[j + m]) * x; } hA.lerpVectors(hB, hA, x); }
+      // 坐上護欄／下來時的小跳
+      if (st.seq === 'sitdown') hA.y += 0.05 * Math.sin(Math.PI * smooth((s.cur.t - 0.5) / 1.1)) / R.S;
+      qY.setFromAxisAngle(UP, s.phi + Math.PI);
+      CL.bones.forEach((n, i) => procW[i].copy(R.W[n]));
+      CL.bones.forEach((n, i) => {
+        qC.set(bufA[i * 4], bufA[i * 4 + 1], bufA[i * 4 + 2], bufA[i * 4 + 3]).normalize();
+        if (/Arm$|Hand$/.test(n)) qC.premultiply(n[0] === 'L' ? qAddL : qAddR);     // 原動作是壯漢，手臂張很開：整條手臂往身體收
+        setW(n, procW[i].slerp(qC.premultiply(qY).multiply(CL.CB[i]), w));
+      });
+      hA.applyQuaternion(qY).add(toM(ra.set(s.x, 0, s.z)));
+      R.bones.Hips.position.lerp(hA, w);
+      // 鏡頭與影子跟著她的實際位置
+      for (const n of ['Spine', 'Spine1', 'Spine2']) fk(n);
+      ra.copy(R.P.Spine2); chest.lerp(rb.set(-ra.x * R.S, ra.y * R.S + 0.1, -ra.z * R.S), w);
+      st.px = -R.bones.Hips.position.x * R.S; st.pz = -R.bones.Hips.position.z * R.S;
+    } else { st.px = pelvis.position.x * 0; st.pz = 0; }
+    // 板子：地上 → 右手拎著 → 靠在護欄
+    board.position.set(0, 0, 0); board.quaternion.identity();
+    if (s.carry > 0) {
+      for (const n of ['RightShoulder', 'RightArm', 'RightForeArm', 'RightHand']) fk(n);
+      hand.set(-R.P.RightHand.x * R.S, R.P.RightHand.y * R.S, -R.P.RightHand.z * R.S);
+      const c = smooth(s.carry), sp = Math.sin(s.phi), cp = Math.cos(s.phi);
+      rb.set(hand.x - cp * 0.09, hand.y - 0.27, hand.z + sp * 0.09);            // 握在板身中段、板子貼在身體外側
+      board.position.lerp(rb, c); board.quaternion.slerp(bq.setFromEuler(eul.set(HALF - 0.12, s.phi + HALF, 0, 'YXZ')), c);
+      if (s.rail > 0) { board.position.lerp(rb.set(s.seatX - 0.22, 0.395, s.seatZ + 0.85), s.rail); board.quaternion.slerp(bq2.setFromEuler(eul.set(HALF - 0.2, -HALF, 0, 'YXZ')), s.rail); }
+    }
+  }
+  const st = { seq: 'ride', off: false, snapSit: false, px: 0, pz: 0, brake: 0, stand: 0, look: 0, sit: 0, sitE: 0, pushW: 0, pushing: false, phase: 0, left: 0, drive: 0, wave: 0, nextWave: 5, spin: 0, height: 1.5, flap: 0 };
   const chest = V(0, 1.1, 0);
 
   // 開始蹬地 n 下（已經在蹬就不重來）
@@ -204,7 +313,10 @@ export function makeSkater() {
     st.brake += ((o.braking ? 1 : 0) - st.brake) * k(5);
     st.stand += ((o.stopped ? 1 : 0) - st.stand) * k(3);
     st.look += ((o.look && o.stopped ? 1 : 0) - st.look) * k(1.8);
-    st.sit = Math.min(1, Math.max(0, st.sit + (o.sit ? dt : -dt) / 1.8)); st.sitE = smooth(st.sit);
+    const useClips = !!(rig && CL);
+    if (useClips) st.sit += ((/^(toRail|sitdown|sit|standup)$/.test(st.seq) ? 1 : 0) - st.sit) * k(1.1);   // 給鏡頭用：人在護欄那邊
+    else { st.sit = Math.min(1, Math.max(0, st.sit + (o.sit ? dt : -dt) / 1.8)); st.off = st.sit > 0.02; }
+    st.sitE = smooth(st.sit);
     // 蹬地：一下 0.82 秒，前 48% 腳在地上往後撥
     const T = 0.82;
     if (st.pushing) { st.phase += dt / T; if (st.phase >= 1) { st.phase -= 1; if (--st.left <= 0) st.pushing = false; } }
@@ -241,7 +353,7 @@ export function makeSkater() {
       P1.hR[0] += (0.30 - P1.hR[0] + Math.sin(t * 9) * 0.07) * wv; P1.hR[1] += (0.22 - P1.hR[1]) * wv; P1.hR[2] += (0.10 - P1.hR[2]) * wv;
       mixPose(P0, P0, P1, st.stand);
     }
-    if (st.sitE > 0.002) {
+    if (st.sitE > 0.002 && !useClips) {
       mixPose(P1, POSE.sit, POSE.sit, 0);
       const x0 = o.dRail;
       P1.hip[0] = x0 - 0.02; P1.fF[0] += x0; P1.fB[0] += x0;
@@ -250,7 +362,7 @@ export function makeSkater() {
       mixPose(P0, P0, P1, st.sitE);
       P0.hip[1] += Math.sin(Math.PI * st.sitE) * 0.2;                              // 換位置時小跳一下
     }
-    const p = P0, sit = st.sitE;
+    const p = P0, sit = useClips ? 0 : st.sitE;                                // 有真模型＋走路片段時，護欄那一段全交給片段
 
     // ── root／板／身體側傾 ──
     root.rotation.set(o.pitch * (1 - sit), o.yaw, 0, 'YXZ');
@@ -295,7 +407,8 @@ export function makeSkater() {
     }
     st.height = 0.5 + p.hip[1] * (1 - 0.35 * o.tuck);
     if (rig) poseRig(p, o, g, sit);
+    if (useClips) seqUpdate(dt, t, o);
   }
   update(0, 0, { speed: 0, spin: 0, yaw: 0, pitch: 0, lean: 0, carve: 0, tuck: 0, braking: false, stopped: false, look: false, sit: 0, dRail: 3 });
-  return { root, board, body, update, st, chest, startPush, mat, attachModel, get rig() { return rig; }, R };
+  return { root, board, body, update, st, chest, startPush, mat, attachModel, attachClips, get rig() { return rig; }, R, SQ };
 }

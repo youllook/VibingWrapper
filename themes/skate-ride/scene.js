@@ -100,7 +100,10 @@ sea.mesh.position.y = -SEA; scene.add(sea.mesh);
 const skater = makeSkater(); scene.add(skater.root);
 // 真模型：載到了就換上去；載不到或 ?skater=box 就用積木人
 let skaterReady = q.get('skater') === 'box';
-if (!skaterReady) new GLTFLoader().load('models/skater_girl.glb', g => { try { skater.attachModel(g.scene); } catch (e) { console.warn('skater model failed', e); } skaterReady = true; }, undefined, e => { console.warn('skater model not loaded', e); skaterReady = true; });
+if (!skaterReady) new GLTFLoader().load('models/skater_girl.glb', async g => {
+  try { if (skater.attachModel(g.scene)) skater.attachClips(await (await fetch('models/walk-clips.json')).json()); } catch (e) { console.warn('skater model / walk clips failed', e); }   // 走路片段載不到：退回「滑過去坐下」
+  skaterReady = true;
+}, undefined, e => { console.warn('skater model not loaded', e); skaterReady = true; });
 const motes = makeParticles(SMALL ? 420 : 900), leaves = makeParticles(SMALL ? 120 : 260, true); scene.add(motes, leaves);
 const sunLight = new THREE.DirectionalLight('#fff', 1), hemi = new THREE.HemisphereLight('#fff', '#fff', 1);
 scene.add(sunLight, sunLight.target, hemi);
@@ -122,7 +125,7 @@ function tick(dt) {
   sim.t += dt; sim.frame++;
   const k = x => 1 - Math.exp(-x * dt);
   // 0) 速度：下坡自己會滑，起步與偶爾補一腳用蹬的；停下來用腳煞；坐在護欄上時要先站起來才走
-  const goal = st.sit > 0.02 ? 0 : c.speed, cruising = goal > 0.1;
+  const goal = st.off ? 0 : c.speed, cruising = goal > 0.1;
   let braking = false;
   if (cruising) {
     sim.pushTimer -= dt * (c.tuck < 0.3 ? 1 : 0);
@@ -206,8 +209,8 @@ function tick(dt) {
   chestW.copy(skater.chest).applyMatrix4(skater.root.matrix);
   if (firstFrame) subject.copy(chestW); else { subject.x += (chestW.x - subject.x) * k(5); subject.z += (chestW.z - subject.z) * k(5); subject.y += (chestW.y - subject.y) * k(2.5); }
   // 影子落點：人在板上時是原點，坐在護欄上時移過去
-  const sx = st.sitE * dRail;
-  tu.uSk.value.set(sx * Math.cos(roadYaw), sx * Math.sin(roadYaw), shadow * (1 - 0.4 * st.sitE), st.height * (1 - 0.3 * st.sitE));
+  const useP = skater.SQ.cw > 0, sx = useP ? st.px : st.sitE * dRail, sz = useP ? st.pz : 0;
+  tu.uSk.value.set(sx * Math.cos(roadYaw) - sz * Math.sin(roadYaw), sx * Math.sin(roadYaw) + sz * Math.cos(roadYaw), shadow * (1 - 0.4 * st.sitE), st.height * (1 - 0.3 * st.sitE));
   tu.uSkDir.value.set(Math.sin(heading), -Math.cos(heading));
 
   // 4) 鏡頭：跟在後面、朝向慢半拍（彎道上看得到側面，海會盪進盪出）；再套鎖主體的 dolly zoom（w 由狀態緩動）
@@ -311,7 +314,7 @@ window.theme = {
   push(n = 3) { skater.startPush(n); },
   // 手動推進（截圖、隱藏視窗用）：step(dt, n)；snap＝數值直接到位（速度、坐下也是）
   step(dt = 1 / 30, n = 1, snap = false) {
-    if (snap) { states.snap(); sim.v = states.cur.speed; if (states.state === 'absent') skater.st.sit = 1; }
+    if (snap) { states.snap(); sim.v = states.cur.speed; if (states.state === 'absent') { skater.st.sit = 1; skater.st.snapSit = true; } }
     for (let i = 0; i < n; i++) { tick(dt); if (i >= n - 3) render(); }
   },
   render,
@@ -325,6 +328,6 @@ window.theme = {
   },
   gpu() { const e = gl.getExtension('WEBGL_debug_renderer_info'); return e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER); },
 };
-if (states.state === 'absent') skater.st.sit = 1;
+if (states.state === 'absent') { skater.st.sit = 1; skater.st.snapSit = true; }
 tick(1 / 30); render();
 console.log('skate-ride ready', TOD, 'tris', renderer.info.render.triangles);
