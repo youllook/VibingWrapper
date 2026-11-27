@@ -49,14 +49,19 @@ float landY(float a, float z){
   float cape = smoothstep(-900., -1380., z);                                     // 最遠端：整片陸地沉進海裡，變成前方的岬角
   return mix(y, -SEA - 14., cape*cape*(3. - 2.*cape));
 }
-// 木漏れ日：回傳 1＝全亮、越小越在葉影裡。h＝離路面的高度（牆面用）。JS 版在 scene.js（打在滑板手身上）
-float komoGate(float a, float s){ return smoothstep(0.2, 0.55, texture2D(uTreeGate, vec2(s/960., 0.5)).r)*(1. - smoothstep(0.3, 5.5, a))*uKomo; }   // uTreeGate＝沿路哪裡真的有樹（牆頂那排）
-float komorebi(float a, float s, float h){
+// 木漏れ日，兩個尺度：
+//  (a) 低頻的樹蔭塊（komoMass）：樹冠投下來的大片影子，邊是軟的、慢慢晃；只出現在真的有樹的路段（uTreeGate），樹群之間是整片太陽。
+//  (b) 樹蔭裡的碎光（KOMO_GLSL 的 komorebiF，只能在片段著色器用）：一格一顆的小亮點，大小不一（多數很小）、沿太陽在地面的方向拉長、
+//      各自抖動與閃爍；遠處用 fwidth 淡成平均亮度（不閃不出摩爾紋）。格子編號對一圈取餘數，里程折回時圖案不跳。
+float komoGate(float a, float s){ return smoothstep(0.35, 0.7, texture2D(uTreeGate, vec2(s/960., 0.5)).r)*(1. - smoothstep(0.3, 5.5, a))*uKomo; }
+float komoMass(float a, float s, float h){
   vec2 L = uSun.xz/max(uSun.y, 0.3)*(6. - h);
-  vec2 p = vec2(a - L.x, s + L.y), w = vec2(sin(uTime*0.9 + s*KP*32.), cos(uTime*0.7 + a*0.3))*0.012*(0.4 + uWind);
-  float m = texture2D(uLeaf, p/4. + w).r, open = smoothstep(0.60, 0.74, texture2D(uNoise, p/32.).r);   // 影子裡的小光斑＋偶爾一塊整片照到
-  return 1. - smoothstep(0.3, 0.7, m)*(1. - open)*0.86*komoGate(a, s);
+  vec2 p = vec2(a - L.x, s + L.y) + vec2(sin(uTime*0.31 + s*KP*16.), cos(uTime*0.27 + a*0.2))*0.10*(0.3 + uWind);
+  // 三個不成整數比的尺度（40／16／7.5 公尺），後兩個把座標斜切過（a 與 s 混在一起）：疊起來的最小重複長度是 240 公尺，看不出格子
+  float n = texture2D(uNoise, p/40.).r*0.50 + texture2D(uNoise, vec2(p.x + p.y*0.25, p.y - p.x*0.4)/16. + .3).g*0.30 + texture2D(uNoise, vec2(p.x - p.y*0.25, p.y + p.x*0.7)/7.5 + .7).a*0.20;
+  return smoothstep(0.37, 0.45, n)*komoGate(a, s);
 }
+float komorebi(float a, float s, float h){ return 1. - komoMass(a, s, h)*0.72; }   // 頂點著色器用（草）：碎光取平均
 // (a, z) → 場景座標。橫斷面沿 X 軸切（不沿路的法線），路彎得再急也不會摺到自己；近路處把橫向除以 cos 維持真實寬度
 vec3 mapPos(float a, float z){
   float s = uD - z, k = roadK(s);
@@ -65,3 +70,30 @@ vec3 mapPos(float a, float z){
 }
 `;
 
+
+// 樹蔭裡的碎光（片段著色器專用，放在 TERRAIN_GLSL 之後）
+export const KOMO_GLSL = /* glsl */`
+float kh(vec2 c){ return fract(sin(dot(c, vec2(127.1, 311.7)))*43758.5453); }
+float fleckLayer(vec2 p, vec2 dR, float cell, float cells, float rMin, float rMax, float keep){
+  vec2 i0 = floor(p/cell - 0.5); float f = 0.;
+  for (int j = 0; j < 4; j++) {
+    vec2 ci = i0 + vec2(float(j & 1), float(j >> 1)), cw = vec2(ci.x, mod(ci.y, cells));
+    float h1 = kh(cw), h2 = kh(cw + 17.3), h3 = kh(cw + 41.7);
+    vec2 ctr = (ci + 0.5 + (vec2(h2, h3) - .5)*0.7 + vec2(sin(uTime*(1.3 + 2.*h1) + h2*40.), cos(uTime*(1.1 + 2.*h3) + h1*40.))*0.045*(0.4 + uWind))*cell;
+    vec2 d = p - ctr, q = vec2(dot(d, dR), dot(d, vec2(-dR.y, dR.x)));
+    float r = mix(rMin, rMax, h1*h1*h1), dist = length(q*vec2(1./(1.4 + 0.9*h3), 1.));
+    f = max(f, step(keep, h2)*(0.82 + 0.18*sin(uTime*(2. + 3.*h2) + h1*50.))*smoothstep(r, r*0.62, dist));
+  }
+  return f;
+}
+float komorebiF(float a, float s, float h){
+  float fw = max(fwidth(a), fwidth(s));                                             // 微分要在分支之前取
+  float mass = komoMass(a, s, h); if (mass < 0.003) return 1.;
+  vec2 L = uSun.xz/max(uSun.y, 0.3)*(6. - h), p = vec2(a - L.x, s + L.y) + step(0.02, h)*vec2(13.7, 5.3);   // 牆面另起一組格子，不跟路面對齊
+  float k = roadK(s), sT = roadC1(s)*k; vec2 sx = normalize(uSun.xz + 1e-4), dR = vec2(sx.x*k + sx.y*sT, sx.x*sT - sx.y*k);   // 太陽在地面的方向，換到路的座標
+  float f = mix(fleckLayer(p, dR, 0.16, 6000., 0.016, 0.058, 0.10), 0.12, smoothstep(0.05, 0.16, fw));   // 遠處淡成這一層的平均覆蓋率
+  float f2 = mix(fleckLayer(p + 3.7, dR, 0.48, 2000., 0.04, 0.12, 0.45), 0.05, smoothstep(0.15, 0.45, fw));
+  float fl = min(f + f2, 1.);
+  return 1. - mass*0.88*(1. - fl) + mass*fl*0.4;                                   // 碎光比空曠處再亮一點（暗處裡的亮點才跳得出來）
+}
+`;

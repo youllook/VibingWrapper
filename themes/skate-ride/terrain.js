@@ -5,7 +5,7 @@
 //  - 路邊物是釘在 station 上的 instance：z = wrap(里程 − S)，一圈 P＝960 公尺；GPU 只收「里程 mod P」。
 import * as THREE from 'three';
 import { mergeGeometries } from './vendor/utils/BufferGeometryUtils.js';
-import { U, P, RAIL, WALL, RW, TERRAIN_GLSL, LIGHT_GLSL, roadC2, roadC1 } from './common.js';
+import { U, P, RAIL, WALL, RW, TERRAIN_GLSL, KOMO_GLSL, LIGHT_GLSL, roadC2, roadC1 } from './common.js';
 
 const rnd = (() => { let x = 987654321; return () => ((x = (x * 1664525 + 1013904223) >>> 0) / 4294967296); })();
 const ROWS = 340, Z_BACK = 0.22, Z_FAR = 1400;
@@ -39,6 +39,7 @@ export function makeTerrain() {
     fragmentShader: /* glsl */`
       ${LIGHT_GLSL}
       ${TERRAIN_GLSL}
+      ${KOMO_GLSL}
       uniform float uShadow, uWet; uniform vec4 uSk; uniform vec2 uSkDir;
       varying vec3 vW, vN; varying float vA;
       float seg(vec2 p, vec2 a, vec2 b){ vec2 pa=p-a, ba=b-a; return length(pa - ba*clamp(dot(pa,ba)/max(dot(ba,ba),1e-5),0.,1.)); }
@@ -135,8 +136,8 @@ export function makeTerrain() {
           vec2 q = vW.xz - uSk.xy;
           float sd = min(seg(q, -uSkDir*0.38, uSkDir*0.38) - 0.07, seg(q, L*0.15, L*uSk.w) - 0.13);
           sh *= 1. - 0.8*uShadow*uSk.z*smoothstep(0.16, 0.0, sd);
-          sh *= komorebi(a, s, 0.);
-        } else if (a < 0.) sh *= mix(komorebi(a, s, clamp(h, 0., 5.)), 1., max(max(smoothstep(WALL + 2., WALL + 8., b), bounce*0.3), b > WALL + 0.1 ? 0.5 : 0.));
+          sh *= komorebiF(a, s, 0.);
+        } else if (a < 0.) sh *= mix(komorebiF(a, s, clamp(h, 0., 5.)), 1., max(max(smoothstep(WALL + 2., WALL + 8., b), bounce*0.3), b > WALL + 0.1 ? 0.5 : 0.));
         vec3 col = alb*(uSunCol*mix(vec3(1.), vec3(1.20,1.0,0.74), warm)*max(mix(max(dot(n,uSun),0.), celBand(dot(n,uSun)), 0.85), bounce)*sh*cloudShade(vW) + uAmbCol*(0.62 + 0.38*n.y)*(0.8 + 0.2*sh));
         vec3 Hh = normalize(uSun + V);
         col += uSunCol*pow(max(dot(n,Hh),0.), mix(40.,200.,uWet))*(0.05 + 0.9*uWet)*spec*sh;      // 柏油反光

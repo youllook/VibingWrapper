@@ -62,8 +62,9 @@ export function makeTrees(small) {
   for (let i = 0; i < n; i++) {
     const r = rnd(), sea = rnd() < 0.1;
     // 牆頂那一排最密、樹冠伸到路面上方；往山上越來越疏
-    const a = sea ? 4.9 + rnd() * 2.2 : -(WALL + 0.9 + (r < 0.34 ? rnd() * 2.0 : Math.pow(rnd(), 1.6) * 75));
-    inst.push({ S: rnd() * P, a, rot: !sea && -a < WALL + 3.2 ? (rnd() - 0.5) * 0.8 : rnd() * 6.283, scale: sea ? 0.16 + rnd() * 0.14 : 0.8 + rnd() * 0.55 + (-a > 20 ? 0.45 : 0), b: [rnd(), rnd(), rnd(), sea ? 1 : 0] });
+    const S = rnd() * P, gap = Math.sin((S - 632) * Math.PI * 2 / 120) + 0.5 * Math.sin((S - 648) * Math.PI * 2 / 53) < -0.15;   // 樹一群一群的，群與群之間約四成的路段沒有樹
+    const a = sea ? 4.9 + rnd() * 2.2 : -(WALL + 0.9 + (r < 0.34 && !gap ? rnd() * 2.0 : 6 + Math.pow(rnd(), 1.6) * 70));
+    inst.push({ S, a, rot: !sea && -a < WALL + 3.2 ? (rnd() - 0.5) * 0.8 : rnd() * 6.283, scale: sea ? 0.16 + rnd() * 0.14 : 0.8 + rnd() * 0.55 + (-a > 20 ? 0.45 : 0), b: [rnd(), rnd(), rnd(), sea ? 1 : 0] });
   }
   const g = new THREE.InstancedBufferGeometry(); for (const k of ['position', 'normal', 'aK']) g.attributes[k] = geo.attributes[k];
   const a = new Float32Array(inst.length * 4), b = new Float32Array(inst.length * 4);
@@ -122,9 +123,9 @@ export function makeTrees(small) {
   const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.matrixAutoUpdate = false;
   // 沿路的樹蔭量（牆頂那排樹的位置）：葉影只出現在真的有樹的路段
   const gate = new Float32Array(256);
-  for (const t of inst) if (t.a < 0 && -t.a < WALL + 3.2) for (let i = 0; i < 256; i++) { let d = Math.abs(i / 256 * P - t.S); d = Math.min(d, P - d); gate[i] += Math.exp(-d * d / (2 * 3.2 * 3.2)) * t.scale; }
-  const px = new Uint8Array(256 * 4); for (let i = 0; i < 256; i++) px.set([Math.min(255, gate[i] * 200), 0, 0, 255], i * 4);
+  for (const t of inst) if (t.a < 0 && -t.a < WALL + 3.2) for (let i = 0; i < 256; i++) { let d = Math.abs(i / 256 * P - t.S); d = Math.min(d, P - d); gate[i] += Math.exp(-d * d / (2 * 5 * 5)) * t.scale; }
+  const px = new Uint8Array(256 * 4); for (let i = 0; i < 256; i++) px.set([Math.min(255, gate[i] * 380), 0, 0, 255], i * 4);
   const tex = new THREE.DataTexture(px, 256, 1); tex.wrapS = THREE.RepeatWrapping; tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
-  U.uTreeGate.value = tex; m.userData.gate = s => { const f = (((s % P) + P) % P) / P * 256, i = Math.floor(f) % 256, u = f - Math.floor(f); return Math.min(1, (gate[i] * (1 - u) + gate[(i + 1) % 256] * u) * 200 / 255); };
+  U.uTreeGate.value = tex; m.userData.gate = s => { const f = (((s % P) + P) % P) / P * 256, i = Math.floor(f) % 256, u = f - Math.floor(f); return Math.min(1, (gate[i] * (1 - u) + gate[(i + 1) % 256] * u) * 380 / 255); };
   return m;
 }
