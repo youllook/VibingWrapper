@@ -152,9 +152,11 @@ export function makeSkater() {
     R.thigh = len('LeftUpLeg', 'LeftLeg'); R.shin = len('LeftLeg', 'LeftFoot'); R.uarm = len('LeftArm', 'LeftForeArm'); R.farm = len('LeftForeArm', 'LeftHand');
     R.ankle = bindP.LeftFoot.y * R.S; R.reach = (R.uarm + R.farm) * R.S;
     for (const c of body.children) c.visible = false;                             // 積木人藏起來（姿勢照算，當骨架的來源）
+    for (const n of ['LeftHand', 'RightHand']) if (bones[n]) bones[n].scale.setScalar(HAND_SCALE);   // Tripo 的手掌偏大，縮小（手指跟著縮）
     rig = new THREE.Group(); rig.scale.setScalar(R.S); rig.rotation.y = Math.PI; rig.add(model); body.add(rig);
     return true;
   }
+  const HAND_SCALE = +(new URLSearchParams(location.search).get('hand') || 0.82);
   const conj = (out, q) => out.set(-q.x, q.y, -q.z, q.w);                         // 身體座標的轉動 → 模型座標（繞 Y 轉 180° 的共軛）
   const toM = v => v.set(-v.x / R.S, v.y / R.S, -v.z / R.S), dirM = v => v.set(-v.x, v.y, -v.z);
   function setW(n, qw) {                                                          // 給骨頭的「模型座標朝向」，換算成相對父骨的轉動
