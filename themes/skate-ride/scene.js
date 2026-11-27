@@ -109,7 +109,7 @@ const skater = makeSkater(); scene.add(skater.root);
 // 真模型：載到了就換上去；載不到或 ?skater=box 就用積木人
 let skaterReady = q.get('skater') === 'box';
 if (!skaterReady) new GLTFLoader().load('models/skater_girl.glb', async g => {
-  try { if (skater.attachModel(g.scene)) skater.attachClips(await (await fetch('models/walk-clips.json')).json()); } catch (e) { console.warn('skater model / walk clips failed', e); }   // 走路片段載不到：退回「滑過去坐下」
+  try { if (skater.attachModel(g.scene)) { skater.attachClips(await (await fetch('models/walk-clips.json')).json()); if (q.get('skate') !== 'proc') skater.attachSkate(await (await fetch('models/skate-clips.json')).json()); } } catch (e) { console.warn('skater model / clips failed', e); }   // 走路片段載不到：退回「滑過去坐下」
   skaterReady = true;
 }, undefined, e => { console.warn('skater model not loaded', e); skaterReady = true; });
 const motes = makeParticles(SMALL ? 420 : 900), leaves = makeParticles(SMALL ? 120 : 260, true); scene.add(motes, leaves);
