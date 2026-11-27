@@ -121,11 +121,16 @@ export function makeTrees(small) {
       }`,
   });
   const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.matrixAutoUpdate = false;
-  // 沿路的樹蔭量（牆頂那排樹的位置）：葉影只出現在真的有樹的路段
-  const gate = new Float32Array(256);
-  for (const t of inst) if (t.a < 0 && -t.a < WALL + 3.2) for (let i = 0; i < 256; i++) { let d = Math.abs(i / 256 * P - t.S); d = Math.min(d, P - d); gate[i] += Math.exp(-d * d / (2 * 5 * 5)) * t.scale; }
-  const px = new Uint8Array(256 * 4); for (let i = 0; i < 256; i++) px.set([Math.min(255, gate[i] * 380), 0, 0, 255], i * 4);
-  const tex = new THREE.DataTexture(px, 256, 1); tex.wrapS = THREE.RepeatWrapping; tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
-  U.uTreeGate.value = tex; m.userData.gate = s => { const f = (((s % P) + P) % P) / P * 256, i = Math.floor(f) % 256, u = f - Math.floor(f); return Math.min(1, (gate[i] * (1 - u) + gate[(i + 1) % 256] * u) * 380 / 255); };
+  // 樹影印章的格子（沿路每 8 公尺一格、一圈 120 格）：這一格附近真的有牆頂的樹才放一張，亂數決定選哪張、轉幾度、多大、偏多少
+  const N = 120, has = new Uint8Array(N), px = new Uint8Array(N * 4), slots = [];
+  for (const t of inst) if (t.a < 0 && -t.a < WALL + 3.2) has[Math.floor(t.S / 8) % N] = 1;
+  for (let i = 0; i < N; i++) { const v = [has[i] ? 255 : 0, Math.floor(rnd() * 256), Math.floor(rnd() * 256), Math.floor(rnd() * 256)]; px.set(v, i * 4); slots.push(v.map(x => x / 255)); }
+  const tex = new THREE.DataTexture(px, N, 1); tex.wrapS = THREE.RepeatWrapping; tex.magFilter = tex.minFilter = THREE.NearestFilter; tex.needsUpdate = true;
+  U.uTreeGate.value = tex;
+  // CPU 版（打在她身上的整體明暗）：跟 road.js 的 komorebi() 同一個公式
+  const fr = x => x - Math.floor(x), sm = (e0, e1, x) => { const u = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return u * u * (3 - 2 * u); };
+  m.userData.shade = (a, s) => { const k0 = Math.floor(s / 8); let sh = 0;
+    for (let i = -1; i <= 1; i++) { const k = k0 + i, t = slots[((k % N) + N) % N]; if (t[0] < 0.5) continue; const ca = -1.9 + 1.7 * fr(t[1] * 7.3), cs = (k + 0.5 + (fr(t[2] * 5.1) - 0.5) * 0.5) * 8, sz = 10 + 4 * t[3]; sh = Math.max(sh, sm(0.46, 0.22, Math.hypot(a - ca, s - cs) / sz)); }
+    return sh; };
   return m;
 }

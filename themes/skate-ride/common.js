@@ -11,7 +11,7 @@ export const LIGHT_GLSL = /* glsl */`
 uniform vec3 uSun, uSunCol, uAmbCol, uFogCol, uFogSun;
 uniform float uFogDen, uMist, uTime, uWind, uCover;
 uniform vec2 uCloudSh;
-uniform sampler2D uNoise, uLeaf, uTreeGate, uTexRoad, uTexWall, uTexRock, uTexGrass; uniform float uKomo;
+uniform sampler2D uNoise, uLeaf, uTreeGate, uStamp, uTexRoad, uTexWall, uTexRock, uTexGrass; uniform float uKomo;
 vec3 applyFog(vec3 c, vec3 wp){
   vec3 v = wp - cameraPosition; float d = length(v); vec3 dir = v/d;
   float hm = exp(-max(wp.y + ${f(SEA)}, 0.)*0.012);
@@ -36,13 +36,14 @@ const V3 = () => ({ value: new THREE.Vector3() }), F = v => ({ value: v });
 export const U = {
   uD: F(0), uXA: F(0), uEd: F(0), uTime: F(0), uWind: F(0.5), uCover: F(0.45), uCloudSh: { value: new THREE.Vector2() },
   uSun: V3(), uSunCol: V3(), uAmbCol: V3(), uFogCol: V3(), uFogSun: V3(),
-  uFogDen: F(0.0007), uMist: F(0.3), uNoise: { value: null }, uLeaf: { value: null }, uTreeGate: { value: null }, uKomo: F(1),
+  uFogDen: F(0.0007), uMist: F(0.3), uNoise: { value: null }, uLeaf: { value: null }, uTreeGate: { value: null }, uStamp: { value: null }, uKomo: F(1),
   uTexRoad: { value: null }, uTexWall: { value: null }, uTexRock: { value: null }, uTexGrass: { value: null },
 };
 
 // 手繪貼圖（Codex 照目標圖的筆觸畫的可拼接方磚，textures/*.webp）：柏油、岩層、擋土牆、草地
 export function loadPainted() {
   const L = new THREE.TextureLoader(), load = (n, u) => { const t = L.load('textures/' + n + '.webp'); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; u.value = t; };
+  { const t = L.load('textures/komorebi.webp'); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.colorSpace = THREE.NoColorSpace; t.anisotropy = 8; U.uStamp.value = t; }   // 四張手繪樹影（2×2），白＝太陽、黑＝葉影
   load('asphalt', U.uTexRoad); load('wall', U.uTexWall); load('rock', U.uTexRock); load('grassground', U.uTexGrass);
 }
 

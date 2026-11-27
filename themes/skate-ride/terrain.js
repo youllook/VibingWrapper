@@ -55,7 +55,7 @@ export function makeTerrain() {
         vec3 alb; float sh = 1., spec = 0., bounce = 0., warm = 0.;
         if (abs(a) < WALL) {
           // 柏油：手繪底＋貼花；橘黃中線、白邊線。照到太陽的地方偏金（目標圖的光斑是暖的）
-          n = nG; warm = min(komoGate(a, s)*1.3, 1.);                              // 只有樹蔭裡的光斑偏金；空曠處的柏油維持中性
+          n = nG;
           vec3 asph = mix(texture2D(uTexRoad, gp/2.4).rgb, texture2D(uTexRoad, gp/8. + .5).rgb, 0.35)*1.05;
           asph *= mix(vec3(0.82,0.86,0.95), vec3(1.14,1.08,0.98), smoothstep(.3,.7,big))*(0.9 + 0.2*mid);   // 大尺度的冷暖變化，蓋掉重複感
           // 補丁：小塊（0.6–1.5 公尺）、比較新比較深的柏油，邊緣是軟的、不描框；每 24 公尺一格、三格才有一塊
@@ -92,7 +92,7 @@ export function makeTerrain() {
           alb = mix(asph, conc, sm); spec *= 1. - sm;
         } else if (b >= WALL && b < WALL + 0.09 && nG.y < 0.6) {
           // 擋土牆：方塊分割、雨痕、牆腳青苔
-          n = nG; bounce = 0.62; warm = 0.3 + 0.5*min(komoGate(-3.3, s)*1.3, 1.);
+          n = nG; bounce = 0.62;
           float streak = texture2D(uNoise, vec2(s/3., h/14.)).a;
           alb = texture2D(uTexWall, vec2(s/4.8, h/2.4)).rgb*1.15*(1. - 0.3*smoothstep(0.45,0.75,streak))*mix(vec3(0.9,0.93,1.0), vec3(1.08,1.03,0.95), big);
           alb = mix(alb, vec3(0.06,0.14,0.04), smoothstep(0.5, 0.1, h + (fine-.5)*0.6)*0.8);
@@ -136,8 +136,8 @@ export function makeTerrain() {
           vec2 q = vW.xz - uSk.xy;
           float sd = min(seg(q, -uSkDir*0.38, uSkDir*0.38) - 0.07, seg(q, L*0.15, L*uSk.w) - 0.13);
           sh *= 1. - 0.8*uShadow*uSk.z*smoothstep(0.16, 0.0, sd);
-          sh *= komorebiF(a, s, 0.);
-        } else if (a < 0.) sh *= mix(komorebiF(a, s, clamp(h, 0., 5.)), 1., max(max(smoothstep(WALL + 2., WALL + 8., b), bounce*0.3), b > WALL + 0.1 ? 0.5 : 0.));
+          sh *= komorebiF(a, s, 0.); warm = gWarm;                           // 暖色只給樹影裡的碎光
+        } else if (a < 0.) { sh *= mix(komorebiF(a, s, clamp(h, 0., 5.)), 1., max(max(smoothstep(WALL + 2., WALL + 8., b), bounce*0.3), b > WALL + 0.1 ? 0.5 : 0.)); warm = gWarm*0.8*step(0.01, bounce); }
         vec3 col = alb*(uSunCol*mix(vec3(1.), vec3(1.20,1.0,0.74), warm)*max(mix(max(dot(n,uSun),0.), celBand(dot(n,uSun)), 0.85), bounce)*sh*cloudShade(vW) + uAmbCol*(0.62 + 0.38*n.y)*(0.8 + 0.2*sh));
         vec3 Hh = normalize(uSun + V);
         col += uSunCol*pow(max(dot(n,Hh),0.), mix(40.,200.,uWet))*(0.05 + 0.9*uWet)*spec*sh;      // 柏油反光
