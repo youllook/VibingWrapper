@@ -50,12 +50,12 @@ float landY(float a, float z){
   return mix(y, -SEA - 14., cape*cape*(3. - 2.*cape));
 }
 // 木漏れ日：回傳 1＝全亮、越小越在葉影裡。h＝離路面的高度（牆面用）。JS 版在 scene.js（打在滑板手身上）
-float komoGate(float a, float s){ return smoothstep(0.30, 0.52, texture2D(uNoise, vec2(0.13, s/160.)).g)*(1. - smoothstep(-0.5, 5.2, a))*uKomo; }
+float komoGate(float a, float s){ return smoothstep(0.2, 0.55, texture2D(uTreeGate, vec2(s/960., 0.5)).r)*(1. - smoothstep(0.3, 5.5, a))*uKomo; }   // uTreeGate＝沿路哪裡真的有樹（牆頂那排）
 float komorebi(float a, float s, float h){
   vec2 L = uSun.xz/max(uSun.y, 0.3)*(6. - h);
   vec2 p = vec2(a - L.x, s + L.y), w = vec2(sin(uTime*0.9 + s*KP*32.), cos(uTime*0.7 + a*0.3))*0.012*(0.4 + uWind);
-  float m = texture2D(uLeaf, p/4. + w).r*0.75 + texture2D(uLeaf, p/12. + 0.37 - w*0.6).r*0.35;
-  return 1. - smoothstep(0.34, 0.56, m)*0.86*komoGate(a, s);
+  float m = texture2D(uLeaf, p/4. + w).r, open = smoothstep(0.60, 0.74, texture2D(uNoise, p/32.).r);   // 影子裡的小光斑＋偶爾一塊整片照到
+  return 1. - smoothstep(0.3, 0.7, m)*(1. - open)*0.86*komoGate(a, s);
 }
 // (a, z) → 場景座標。橫斷面沿 X 軸切（不沿路的法線），路彎得再急也不會摺到自己；近路處把橫向除以 cos 維持真實寬度
 vec3 mapPos(float a, float z){

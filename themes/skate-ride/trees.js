@@ -107,7 +107,7 @@ export function makeTrees(small) {
         // 葉影貼圖當葉叢紋理：三個方向各取一次（物件座標，跟著樹走）
         vec3 bw = abs(n); bw /= (bw.x + bw.y + bw.z);
         float lf = texture2D(uLeaf, vL.yz/5.).r*bw.x + texture2D(uLeaf, vL.xz/5.).r*bw.y + texture2D(uLeaf, vL.xy/5.).r*bw.z;
-        float ndl = dot(n, uSun)*0.75 + n.y*0.25 + (lf - .45)*0.55 + (vK.x > 1.5 ? 0.12 : 0.);
+        float ndl = dot(n, uSun)*0.75 + n.y*0.25 + (lf - .78)*0.9 + (vK.x > 1.5 ? 0.12 : 0.);
         vec3 under = vec3(0.012,0.060,0.062), mid = vec3(0.040,0.130,0.040), lit = vec3(0.070,0.150,0.030), top = vec3(0.125,0.195,0.032);
         mid = mix(mid, vec3(0.05,0.14,0.025), vT.y*0.6); lit = mix(lit, vec3(0.09,0.16,0.03), vT.x*0.5);
         vec3 alb = mix(under, mid, smoothstep(-0.30, -0.22, ndl));
@@ -120,5 +120,11 @@ export function makeTrees(small) {
       }`,
   });
   const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.matrixAutoUpdate = false;
+  // 沿路的樹蔭量（牆頂那排樹的位置）：葉影只出現在真的有樹的路段
+  const gate = new Float32Array(256);
+  for (const t of inst) if (t.a < 0 && -t.a < WALL + 3.2) for (let i = 0; i < 256; i++) { let d = Math.abs(i / 256 * P - t.S); d = Math.min(d, P - d); gate[i] += Math.exp(-d * d / (2 * 3.2 * 3.2)) * t.scale; }
+  const px = new Uint8Array(256 * 4); for (let i = 0; i < 256; i++) px.set([Math.min(255, gate[i] * 200), 0, 0, 255], i * 4);
+  const tex = new THREE.DataTexture(px, 256, 1); tex.wrapS = THREE.RepeatWrapping; tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
+  U.uTreeGate.value = tex; m.userData.gate = s => { const f = (((s % P) + P) % P) / P * 256, i = Math.floor(f) % 256, u = f - Math.floor(f); return Math.min(1, (gate[i] * (1 - u) + gate[(i + 1) % 256] * u) * 200 / 255); };
   return m;
 }

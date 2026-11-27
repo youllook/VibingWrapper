@@ -74,12 +74,12 @@ const rail = makeRail(); scene.add(rail);
 const side = makeRoadside(); scene.add(side.posts, ...side.poles, side.wires, side.mirrors, side.signs, side.stops);
 const trees = makeTrees(SMALL), grass = makeGrass(SMALL); scene.add(trees, grass);
 // 海面：sea3d 範本（外觀公式不動）。水色掛點＝岸邊淺灘的藍綠；泡沫掛點＝貼著崖腳的碎浪＋白頭浪。水深用跟地形同一個 landY() 算
-const seaU = { uD: U.uD, uXA: U.uXA, uEd: U.uEd, uNoise: U.uNoise, uTime: U.uTime, uLeaf: U.uLeaf, uKomo: U.uKomo, uWind: U.uWind, uSpark: { value: 0 }, uWhite: { value: 0 }, uShallow: { value: new THREE.Vector3() } };
+const seaU = { uD: U.uD, uXA: U.uXA, uEd: U.uEd, uNoise: U.uNoise, uTime: U.uTime, uLeaf: U.uLeaf, uTreeGate: U.uTreeGate, uKomo: U.uKomo, uWind: U.uWind, uSpark: { value: 0 }, uWhite: { value: 0 }, uShallow: { value: new THREE.Vector3() } };
 const sea = createSea({
   geometry: makeSeaGrid({ near: 1.2, nearCells: 70, cells: SMALL ? 150 : 170, growth: SMALL ? 1.075 : 1.065, centerZ: -150 }),
   ahead: 0, opaque: true, waves: { wind: 2.6 }, foamUniforms: seaU,
   bodyGLSL: /* glsl */`
-    uniform sampler2D uNoise, uLeaf; uniform float uTime, uWhite, uKomo, uWind, uSpark; uniform vec3 uShallow;
+    uniform sampler2D uNoise, uLeaf, uTreeGate; uniform float uTime, uWhite, uKomo, uWind, uSpark; uniform vec3 uShallow;
     #define uSun uSunDir
     ${TERRAIN_GLSL}
     float gDep;
@@ -200,8 +200,8 @@ function tick(dt) {
   // 滑板手用 three 的 toon 材質：燈跟共用 uniform 同步（×π 對齊自寫 shader 的亮度）
   // 她身上的葉影：同一個公式在 CPU 算一次（胸口高度），拿來調主光
   { const L = 5 / Math.max(U.uSun.value.y, 0.3), pa = sim.aSk - U.uSun.value.x * L, ps = dP + U.uSun.value.z * L, sm = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
-    const m = leafTex.sample(pa / 4, ps / 4) * 0.75 + leafTex.sample(pa / 12 + 0.37, ps / 12 + 0.37) * 0.35, gate = sm(0.30, 0.52, noise.sample(1, 0.13, dP / 160)) * (1 - sm(-0.5, 5.2, sim.aSk)) * U.uKomo.value;
-    sim.komo += ((1 - sm(0.34, 0.56, m) * 0.86 * gate) - sim.komo) * k(14); }
+    const m = leafTex.sample(pa / 4, ps / 4), open = sm(0.60, 0.74, noise.sample(0, pa / 32, ps / 32)), gate = sm(0.2, 0.55, trees.userData.gate(dP)) * (1 - sm(0.3, 5.5, sim.aSk)) * U.uKomo.value;
+    sim.komo += ((1 - sm(0.3, 0.7, m) * (1 - open) * 0.86 * gate) - sim.komo) * k(14); }
   U.uKomo.value = THREE.MathUtils.clamp(c.sun * 1.3 - 0.25, 0, 1) * (1 - c.dusk * 0.5);
   sunLight.color.setRGB(U.uSunCol.value.x, U.uSunCol.value.y, U.uSunCol.value.z); sunLight.intensity = Math.PI * (0.25 + 0.75 * sim.komo);
   sunLight.position.copy(U.uSun.value).multiplyScalar(50); sunLight.target.position.set(0, 1, 0);

@@ -54,19 +54,18 @@ export function makeTerrain() {
         vec3 alb; float sh = 1., spec = 0., bounce = 0., warm = 0.;
         if (abs(a) < WALL) {
           // 柏油：手繪底＋貼花；橘黃中線、白邊線。照到太陽的地方偏金（目標圖的光斑是暖的）
-          n = nG; warm = 1.;
+          n = nG; warm = min(komoGate(a, s)*1.3, 1.);                              // 只有樹蔭裡的光斑偏金；空曠處的柏油維持中性
           vec3 asph = mix(texture2D(uTexRoad, gp/2.4).rgb, texture2D(uTexRoad, gp/8. + .5).rgb, 0.35)*1.05;
           asph *= mix(vec3(0.82,0.86,0.95), vec3(1.14,1.08,0.98), smoothstep(.3,.7,big))*(0.9 + 0.2*mid);   // 大尺度的冷暖變化，蓋掉重複感
-          // 方形補丁：每 24 公尺一格，有的有、有的沒有；顏色深一點、顆粒不同、邊上一圈補膠
+          // 補丁：小塊（0.6–1.5 公尺）、比較新比較深的柏油，邊緣是軟的、不描框；每 24 公尺一格、三格才有一塊
           { float cs = floor(s/24.), hh = fract(sin(mod(cs, 40.)*91.7)*4375.85), h2 = fract(hh*17.3);
-            vec2 c = vec2(mix(-2.1, 2.0, h2), (cs + 0.25 + 0.5*fract(hh*7.1))*24.), hs = vec2(0.55 + 0.6*fract(hh*3.3), 1.3 + 2.6*fract(hh*5.9));
-            vec2 dd = abs(vec2(a, s) - c) - hs; float bd = max(dd.x, dd.y);
-            float inP = step(0.55, hh)*smoothstep(0.03, -0.03, bd);
-            asph = mix(asph, texture2D(uTexRoad, gp/1.6 + .37).rgb*0.72*vec3(0.95,0.97,1.04), inP);
-            asph *= 1. - 0.5*step(0.55, hh)*smoothstep(0.05, 0.015, abs(bd)); }
-          // 裂縫：雜訊的等值線當裂縫走向，只在某幾段出現；補過膠所以是深色
-          { float cn = texture2D(uNoise, gp/8.).r + (fine - .5)*0.06, cm = smoothstep(0.50, 0.62, texture2D(uNoise, gp/32. + .21).g);
-            float cw = fwidth(cn)*1.2 + 1e-4; asph *= 1. - 0.6*cm*smoothstep(0.012 + cw, 0.004, abs(cn - 0.5)); }
+            vec2 c = vec2(mix(-2.3, 2.3, h2), (cs + 0.25 + 0.5*fract(hh*7.1))*24.), hs = vec2(0.30 + 0.30*fract(hh*3.3), 0.35 + 0.40*fract(hh*5.9));
+            vec2 dd = abs(vec2(a, s) - c) - hs; float bd = max(dd.x, dd.y) + (fine - .5)*0.05;
+            float inP = step(0.68, hh)*smoothstep(0.04, -0.04, bd);
+            asph = mix(asph, texture2D(uTexRoad, gp/1.6 + .37).rgb*0.80*vec3(0.96,0.98,1.04), inP*0.85); }
+          // 裂縫：雜訊的等值線當走向，細、短、少；補過膠所以偏深但不是黑的，兩端淡進顆粒裡
+          { float cn = texture2D(uNoise, gp/8.).r + (fine - .5)*0.05, cm = smoothstep(0.60, 0.70, texture2D(uNoise, gp/32. + .21).g)*smoothstep(0.42, 0.62, mid);
+            float cw = fwidth(cn)*0.8 + 1e-4; asph *= 1. - 0.38*cm*smoothstep(0.0035 + cw, 0.0008, abs(cn - 0.5)); }
           // 輪跡：兩道淡淡的深色帶，沿路時有時無
           asph *= 1. - 0.13*(smoothstep(0.45,0.,abs(abs(a)-1.0)) + smoothstep(0.45,0.,abs(abs(a)-2.35)))*smoothstep(0.35, 0.65, texture2D(uNoise, vec2(a*0.3, s/60.)).a);
           // 標線：邊緣剝落、中間磨損
@@ -92,7 +91,7 @@ export function makeTerrain() {
           alb = mix(asph, conc, sm); spec *= 1. - sm;
         } else if (b >= WALL && b < WALL + 0.09 && nG.y < 0.6) {
           // 擋土牆：方塊分割、雨痕、牆腳青苔
-          n = nG; bounce = 0.62; warm = 0.8;
+          n = nG; bounce = 0.62; warm = 0.3 + 0.5*min(komoGate(-3.3, s)*1.3, 1.);
           float streak = texture2D(uNoise, vec2(s/3., h/14.)).a;
           alb = texture2D(uTexWall, vec2(s/4.8, h/2.4)).rgb*1.15*(1. - 0.3*smoothstep(0.45,0.75,streak))*mix(vec3(0.9,0.93,1.0), vec3(1.08,1.03,0.95), big);
           alb = mix(alb, vec3(0.06,0.14,0.04), smoothstep(0.5, 0.1, h + (fine-.5)*0.6)*0.8);
@@ -138,7 +137,7 @@ export function makeTerrain() {
           sh *= 1. - 0.8*uShadow*uSk.z*smoothstep(0.16, 0.0, sd);
           sh *= komorebi(a, s, 0.);
         } else if (a < 0.) sh *= mix(komorebi(a, s, clamp(h, 0., 5.)), 1., max(max(smoothstep(WALL + 2., WALL + 8., b), bounce*0.3), b > WALL + 0.1 ? 0.5 : 0.));
-        vec3 col = alb*(uSunCol*mix(vec3(1.), vec3(1.32,1.0,0.60), warm)*max(mix(max(dot(n,uSun),0.), celBand(dot(n,uSun)), 0.85), bounce)*sh*cloudShade(vW) + uAmbCol*(0.62 + 0.38*n.y)*(0.8 + 0.2*sh));
+        vec3 col = alb*(uSunCol*mix(vec3(1.), vec3(1.20,1.0,0.74), warm)*max(mix(max(dot(n,uSun),0.), celBand(dot(n,uSun)), 0.85), bounce)*sh*cloudShade(vW) + uAmbCol*(0.62 + 0.38*n.y)*(0.8 + 0.2*sh));
         vec3 Hh = normalize(uSun + V);
         col += uSunCol*pow(max(dot(n,Hh),0.), mix(40.,200.,uWet))*(0.05 + 0.9*uWet)*spec*sh;      // 柏油反光
         gl_FragColor = vec4(applyFog(col, vW), 1.);
