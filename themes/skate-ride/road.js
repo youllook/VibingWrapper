@@ -43,9 +43,19 @@ float landY(float a, float z){
     float m = smoothstep(0., 1., t/w);
     float n = texture2D(uNoise, vec2(a/40., s/40.)).a;
     y = mix(ry, -SEA - 9., m) + (n - .5)*18.*m*(1. - m);
+    float q = 2.6, yq = y/q + n*1.5, st = (floor(yq) + smoothstep(0.30, 0.52, fract(yq)) - n*1.5)*q;   // 岩層的階：平台＋陡面
+    y = mix(y, st, smoothstep(0.03, 0.2, m)*0.85);
   }
   float cape = smoothstep(-900., -1380., z);                                     // 最遠端：整片陸地沉進海裡，變成前方的岬角
   return mix(y, -SEA - 14., cape*cape*(3. - 2.*cape));
+}
+// 木漏れ日：回傳 1＝全亮、越小越在葉影裡。h＝離路面的高度（牆面用）。JS 版在 scene.js（打在滑板手身上）
+float komoGate(float a, float s){ return smoothstep(0.30, 0.52, texture2D(uNoise, vec2(0.13, s/160.)).g)*(1. - smoothstep(-0.5, 5.2, a))*uKomo; }
+float komorebi(float a, float s, float h){
+  vec2 L = uSun.xz/max(uSun.y, 0.3)*(6. - h);
+  vec2 p = vec2(a - L.x, s + L.y), w = vec2(sin(uTime*0.9 + s*KP*32.), cos(uTime*0.7 + a*0.3))*0.012*(0.4 + uWind);
+  float m = texture2D(uLeaf, p/4. + w).r*0.75 + texture2D(uLeaf, p/12. + 0.37 - w*0.6).r*0.35;
+  return 1. - smoothstep(0.34, 0.56, m)*0.86*komoGate(a, s);
 }
 // (a, z) → 場景座標。橫斷面沿 X 軸切（不沿路的法線），路彎得再急也不會摺到自己；近路處把橫向除以 cos 維持真實寬度
 vec3 mapPos(float a, float z){

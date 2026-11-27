@@ -5,9 +5,10 @@
 // 海面是 lib/sea3d.js（用戶認可的範本，跟破浪同一份，只多一個水色掛點）。
 // 網址參數：?state=absent|clear|overcast|storm|clearing|waiting、?hour=0–24（或 ?day=1／?night=1）、?full=1 全解析、?w=0–1 固定鏡頭寬度、?still=1 關閃電
 import * as THREE from 'three';
-import { U, P, SEA, GRADE, RAIL, TERRAIN_GLSL, roadC, roadC1, roadC2, roadE, roadE1, roadY, makeNoise } from './common.js';
+import { U, P, SEA, GRADE, RAIL, TERRAIN_GLSL, roadC, roadC1, roadC2, roadE, roadE1, roadY, makeNoise, makeLeafTex, loadPainted } from './common.js';
 import { createSea, makeSeaGrid } from './lib/sea3d.js';
-import { makeTerrain, makeRail, makeRoadside, makeTrees, makeGrass } from './terrain.js';
+import { makeTerrain, makeRail, makeRoadside, makeGrass } from './terrain.js';
+import { makeTrees } from './trees.js';
 import { makeSkater } from './skater.js';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import { makeSky, makeCloudPass } from './sky.js';
@@ -17,8 +18,9 @@ import { applyLens, makeComposite } from './lens.js';
 import { createStates } from './states.js';
 
 const q = new URLSearchParams(location.search);
+const SMALL_CLOUD = innerWidth * innerHeight < 1.0e6;
 const RES = q.get('full') ? 1 : 0.75;           // 場景渲染比例；雲再減半
-const CLOUD_RES = 0.5, CLOUD_EVERY = +(q.get('cloudEvery') || 2);   // 雲每 2 格重算一次
+const CLOUD_RES = SMALL_CLOUD ? 0.5 : 0.66, CLOUD_EVERY = +(q.get('cloudEvery') || 2);   // 雲每 2 格重算一次
 const SMALL = innerWidth * innerHeight < 1.0e6;
 // 追焦鏡頭（滑板手的朝向座標）：貼在後方偏海側、高度在腰到胸之間（pos[1] 是離鏡頭腳下路面的高度；鏡頭在上坡那一側，所以實際約在她胸口）。
 // 看向前方偏海側：她落在畫面左三分之一，右邊留給海；巡航時身高約佔畫面 35–40%
@@ -32,7 +34,7 @@ const LANE = 0.4;                               // 滑板手平常偏海側一�
 // ── 時段色盤（預設＝夏天午後；不在＝黃昏；?hour 可改）──
 const C = h => { const c = new THREE.Color(h); return new THREE.Vector3(c.r, c.g, c.b); };
 const PAL = {
-  day:    { el: 48, az: 0.95, sun: C('#fff2d8'), sunI: 2.5, amb: C('#a0b8e6'), ambI: 0.9,  top: C('#0f55d2'), hor: C('#9fd0f6'), fog: C('#a9d2f4'), fogSun: C('#fff3da'), stars: 0, shadow: 1 },
+  day:    { el: 42, az: 3.72, sun: C('#ffdc98'), sunI: 3.1, amb: C('#8098e6'), ambI: 0.85, top: C('#0733b4'), hor: C('#74b6f2'), fog: C('#a9d2f4'), fogSun: C('#fff3da'), stars: 0, shadow: 1 },
   golden: { el: 11, az: 0.55, sun: C('#ffb468'), sunI: 3.2, amb: C('#8f8fd0'), ambI: 0.8,  top: C('#2f55b4'), hor: C('#ffc998'), fog: C('#e3b3a0'), fogSun: C('#ffc880'), stars: 0, shadow: 1 },
   dusk:   { el: 5,  az: 0.55, sun: C('#ff9858'), sunI: 2.3, amb: C('#6c78a8'), ambI: 0.6,  top: C('#24346a'), hor: C('#eea878'), fog: C('#9c8ea6'), fogSun: C('#ffae70'), stars: 0.15, shadow: 0.8 },
   night:  { el: 34, az: 0.95, sun: C('#9cb2e8'), sunI: 0.5, amb: C('#2c3c6a'), ambI: 0.4,  top: C('#050a1a'), hor: C('#18233f'), fog: C('#182238'), fogSun: C('#3c4c78'), stars: 1, shadow: 0.5 },
@@ -64,6 +66,7 @@ const baseCam = cam.clone();                     // 正常鏡頭（每格重建�
 
 // ── 場景 ──
 const noise = makeNoise(); U.uNoise.value = noise.tex2;
+const leafTex = makeLeafTex(); U.uLeaf.value = leafTex.tex; loadPainted();
 const sky = makeSky(); scene.add(sky);
 const land = makeLandscape(noise); scene.add(land);          // 遠景全部掛這一個 transform
 const terrain = makeTerrain(); scene.add(terrain);
@@ -71,12 +74,13 @@ const rail = makeRail(); scene.add(rail);
 const side = makeRoadside(); scene.add(side.posts, ...side.poles, side.wires, side.mirrors, side.signs, side.stops);
 const trees = makeTrees(SMALL), grass = makeGrass(SMALL); scene.add(trees, grass);
 // 海面：sea3d 範本（外觀公式不動）。水色掛點＝岸邊淺灘的藍綠；泡沫掛點＝貼著崖腳的碎浪＋白頭浪。水深用跟地形同一個 landY() 算
-const seaU = { uD: U.uD, uXA: U.uXA, uEd: U.uEd, uNoise: U.uNoise, uTime: U.uTime, uWhite: { value: 0 }, uShallow: { value: new THREE.Vector3() } };
+const seaU = { uD: U.uD, uXA: U.uXA, uEd: U.uEd, uNoise: U.uNoise, uTime: U.uTime, uLeaf: U.uLeaf, uKomo: U.uKomo, uWind: U.uWind, uSpark: { value: 0 }, uWhite: { value: 0 }, uShallow: { value: new THREE.Vector3() } };
 const sea = createSea({
   geometry: makeSeaGrid({ near: 1.2, nearCells: 70, cells: SMALL ? 150 : 170, growth: SMALL ? 1.075 : 1.065, centerZ: -150 }),
   ahead: 0, opaque: true, waves: { wind: 2.6 }, foamUniforms: seaU,
   bodyGLSL: /* glsl */`
-    uniform sampler2D uNoise; uniform float uTime, uWhite; uniform vec3 uShallow;
+    uniform sampler2D uNoise, uLeaf; uniform float uTime, uWhite, uKomo, uWind, uSpark; uniform vec3 uShallow;
+    #define uSun uSunDir
     ${TERRAIN_GLSL}
     float gDep;
     vec3 seaBody(vec3 body, vec3 w){
@@ -92,7 +96,11 @@ const sea = createSea({
       float line = smoothstep(2.4 + 2.6*surge, 0.2, gDep)*(0.55 + 0.45*n2);       // 崖腳一圈白
       float lace = smoothstep(10., 2., gDep)*smoothstep(0.52, 0.72, n*0.6 + n2*0.45 + surge*0.14)*0.75;   // 再往外的碎白
       float cap = uWhite*smoothstep(0.16, 0.30, crest + (n2 - .5)*0.12);          // 白頭浪
-      return max(max(line, lace), cap);
+      vec2 sp = w.xz*0.9 + vec2(uXA, -uD)*0.9; vec2 ci = floor(sp), cf = fract(sp) - .5;
+      float hsh = fract(sin(dot(mod(ci, 960.), vec2(127.1, 311.7)))*43758.5453);
+      float tw = smoothstep(0.86, 1., sin(uTime*(2. + 5.*hsh) + hsh*40.))*step(0.6, hsh)*smoothstep(0.46, 0.1, length(cf))*smoothstep(0.02, 0.10, crest + 0.06);
+      float spark = tw*uSpark*smoothstep(60., 300., length(w.xz));
+      return max(max(max(line, lace), cap), spark);
     }`,
 });
 sea.uniforms.uSunDir.value = U.uSun.value; sea.uniforms.uFogCol.value = U.uFogCol.value; sea.uniforms.uFogSun.value = U.uFogSun.value;   // 同一顆太陽、同一團霧
@@ -112,7 +120,7 @@ const states = createStates(q);
 
 // ── 模擬狀態 ──
 const sim = { distance: +(q.get('d') || 180), t: 0, v: states.cur.speed, loopT: 0, travel: 0, drift: 0, cloudX: 0, cloudZ: 0, mistX: 0, w: states.cur.w, frame: 0, flash: 0, nextStrike: 6,
-  carvePh: 0, camYaw: null, pushTimer: 4.5, seed: 12345, lean: 0, aSk: LANE, heading: 0 };
+  carvePh: 0, komo: 1, camYaw: null, pushTimer: 4.5, seed: 12345, lean: 0, aSk: LANE, heading: 0 };
 const prevVP = new THREE.Matrix4(), tmp = new THREE.Vector3(), c0 = new THREE.Vector3(), grey = new THREE.Vector3(), subject = new THREE.Vector3(), bodyCol = new THREE.Vector3(), look = new THREE.Vector3(), chestW = new THREE.Vector3();
 const lum = v => v.x * 0.2126 + v.y * 0.7152 + v.z * 0.0722;
 const rand = () => ((sim.seed = (sim.seed * 1664525 + 1013904223) >>> 0) / 4294967296);
@@ -163,7 +171,7 @@ function tick(dt) {
   // 2) 色盤與天氣
   mixPal(PAL[TOD], PAL[DUSK_TO], c.dusk);
   const el = THREE.MathUtils.degToRad(pal.el), az = pal.az;
-  U.uSun.value.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));     // 太陽在右前方、海的上空
+  U.uSun.value.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));     // 白天：左後上方（樹影落在路上）；黃昏：前方海上
   U.uSunCol.value.copy(pal.sun).multiplyScalar(pal.sunI * c.sun);
   grey.setScalar(lum(U.uSunCol.value)); U.uSunCol.value.lerp(grey, c.dark * 0.6);
   U.uAmbCol.value.copy(pal.amb).multiplyScalar(pal.ambI * (1 + 0.3 * c.cover) * (1 - 0.4 * c.dark));
@@ -179,18 +187,23 @@ function tick(dt) {
   su.uSunVis.value = 1 - c.dark; su.uStars.value = pal.stars * (1 - c.cover);
   // 海面吃同一組：反射的天空、太陽、霧。水色偏飽和的藍（動畫感），淺灘藍綠；暴風時偏灰綠
   const eu = sea.uniforms, light = THREE.MathUtils.clamp(0.25 + 0.75 * lum(U.uAmbCol.value) / 0.62, 0.12, 1.15);
-  tmp.copy(su.uSkyHor.value).lerp(su.uSkyTop.value, 0.42 * (1 - c.dusk)); eu.uSkyH.value.setRGB(tmp.x * 0.9, tmp.y * 0.9, tmp.z * 0.9);
+  tmp.copy(su.uSkyHor.value).lerp(su.uSkyTop.value, 0.62 * (1 - c.dusk)); eu.uSkyH.value.setRGB(tmp.x * 0.9, tmp.y * 0.9, tmp.z * 0.9);
   tmp.copy(su.uSkyTop.value).lerp(su.uSkyHor.value, 0.4 * c.cover); eu.uSkyZ.value.setRGB(tmp.x, tmp.y, tmp.z);
-  bodyCol.set(0.006, 0.105, 0.33).lerp(tmp.set(0.03, 0.085, 0.095), c.dark * 0.8).lerp(tmp.set(0.10, 0.07, 0.16), c.dusk * 0.5).multiplyScalar(light);
+  bodyCol.set(0.004, 0.085, 0.36).lerp(tmp.set(0.03, 0.085, 0.095), c.dark * 0.8).lerp(tmp.set(0.10, 0.07, 0.16), c.dusk * 0.5).multiplyScalar(light);
   eu.uBody.value.setRGB(bodyCol.x, bodyCol.y, bodyCol.z); eu.uUnder.value.setRGB(bodyCol.x * 0.3, bodyCol.y * 0.3, bodyCol.z * 0.3);
-  seaU.uShallow.value.set(0.03, 0.46, 0.50).lerp(tmp.set(0.10, 0.22, 0.20), c.dark * 0.8).multiplyScalar(light); seaU.uWhite.value = c.white;
+  seaU.uShallow.value.set(0.03, 0.46, 0.50).lerp(tmp.set(0.10, 0.22, 0.20), c.dark * 0.8).multiplyScalar(light); seaU.uWhite.value = c.white; seaU.uSpark.value = THREE.MathUtils.clamp(c.sun * 1.3 - 0.3, 0, 1) * (1 - c.dusk);
   eu.uSunCol.value.copy(U.uSunCol.value).multiplyScalar(1 / 3.3);
   tmp.copy(U.uAmbCol.value).multiplyScalar(0.8).addScaledVector(U.uSunCol.value, 0.26); eu.uFoamCol.value.setRGB(tmp.x, tmp.y, tmp.z);
   eu.uFogDen.value = U.uFogDen.value + U.uMist.value * 0.0011;
   const shadow = THREE.MathUtils.clamp(c.sun * 1.3 - 0.25, 0, 1) * pal.shadow, tu = terrain.material.uniforms;
   tu.uShadow.value = shadow; tu.uWet.value = c.wet;
   // 滑板手用 three 的 toon 材質：燈跟共用 uniform 同步（×π 對齊自寫 shader 的亮度）
-  sunLight.color.setRGB(U.uSunCol.value.x, U.uSunCol.value.y, U.uSunCol.value.z); sunLight.intensity = Math.PI;
+  // 她身上的葉影：同一個公式在 CPU 算一次（胸口高度），拿來調主光
+  { const L = 5 / Math.max(U.uSun.value.y, 0.3), pa = sim.aSk - U.uSun.value.x * L, ps = dP + U.uSun.value.z * L, sm = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
+    const m = leafTex.sample(pa / 4, ps / 4) * 0.75 + leafTex.sample(pa / 12 + 0.37, ps / 12 + 0.37) * 0.35, gate = sm(0.30, 0.52, noise.sample(1, 0.13, dP / 160)) * (1 - sm(-0.5, 5.2, sim.aSk)) * U.uKomo.value;
+    sim.komo += ((1 - sm(0.34, 0.56, m) * 0.86 * gate) - sim.komo) * k(14); }
+  U.uKomo.value = THREE.MathUtils.clamp(c.sun * 1.3 - 0.25, 0, 1) * (1 - c.dusk * 0.5);
+  sunLight.color.setRGB(U.uSunCol.value.x, U.uSunCol.value.y, U.uSunCol.value.z); sunLight.intensity = Math.PI * (0.25 + 0.75 * sim.komo);
   sunLight.position.copy(U.uSun.value).multiplyScalar(50); sunLight.target.position.set(0, 1, 0);
   hemi.color.setRGB(U.uAmbCol.value.x, U.uAmbCol.value.y, U.uAmbCol.value.z); hemi.groundColor.setRGB(U.uAmbCol.value.x * 0.7, U.uAmbCol.value.y * 0.68, U.uAmbCol.value.z * 0.6); hemi.intensity = Math.PI;
   const lampOn = THREE.MathUtils.smoothstep(Math.max(c.dusk, TOD === 'night' ? 1 : 0, c.dark), 0.3, 0.75);

@@ -42,7 +42,7 @@ export function makeComposite() {
         float r2 = dot(da, da)/uMaxR2;                                   // 最遠的角落 r2＝1 → 剛好取到畫面角
         vec2 uv = uCenter + d*(1. + uCurve*r2)/(1. + uCurve);
         vec3 col = texture2D(uScene, uv).rgb;
-        vec2 px = uCloudPx*1.3;
+        vec2 px = uCloudPx*0.9;
         // 雲是低解析度算的：放大時只跟「同一類」（都是天空／都是地物）的鄰居平均，山稜與樹的輪廓才不會鑲一圈沒有雲的亮邊
         float dC = texture2D(uDepth, uv).r, skyC = step(0.99999, dC);
         vec4 cl = texture2D(uCloud, uv)*0.2; float wS = 0.2;

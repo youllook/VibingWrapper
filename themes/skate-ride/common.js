@@ -11,7 +11,7 @@ export const LIGHT_GLSL = /* glsl */`
 uniform vec3 uSun, uSunCol, uAmbCol, uFogCol, uFogSun;
 uniform float uFogDen, uMist, uTime, uWind, uCover;
 uniform vec2 uCloudSh;
-uniform sampler2D uNoise;
+uniform sampler2D uNoise, uLeaf, uTexRoad, uTexWall, uTexRock, uTexGrass; uniform float uKomo;
 vec3 applyFog(vec3 c, vec3 wp){
   vec3 v = wp - cameraPosition; float d = length(v); vec3 dir = v/d;
   float hm = exp(-max(wp.y + ${f(SEA)}, 0.)*0.012);
@@ -36,8 +36,37 @@ const V3 = () => ({ value: new THREE.Vector3() }), F = v => ({ value: v });
 export const U = {
   uD: F(0), uXA: F(0), uEd: F(0), uTime: F(0), uWind: F(0.5), uCover: F(0.45), uCloudSh: { value: new THREE.Vector2() },
   uSun: V3(), uSunCol: V3(), uAmbCol: V3(), uFogCol: V3(), uFogSun: V3(),
-  uFogDen: F(0.0007), uMist: F(0.3), uNoise: { value: null },
+  uFogDen: F(0.0007), uMist: F(0.3), uNoise: { value: null }, uLeaf: { value: null }, uKomo: F(1),
+  uTexRoad: { value: null }, uTexWall: { value: null }, uTexRock: { value: null }, uTexGrass: { value: null },
 };
+
+// 手繪貼圖（Codex 照目標圖的筆觸畫的可拼接方磚，textures/*.webp）：柏油、岩層、擋土牆、草地
+export function loadPainted() {
+  const L = new THREE.TextureLoader(), load = (n, u) => { const t = L.load('textures/' + n + '.webp'); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; u.value = t; };
+  load('asphalt', U.uTexRoad); load('wall', U.uTexWall); load('rock', U.uTexRock); load('grassground', U.uTexGrass);
+}
+
+// 葉影貼圖（木漏れ日用，也拿來把樹冠的明暗交界打碎成葉叢的形狀）：一叢一叢的小葉片，可無縫拼接。白＝有葉子
+export function makeLeafTex() {
+  const S = 512, cv = document.createElement('canvas'); cv.width = cv.height = S; const g = cv.getContext('2d');
+  g.fillStyle = '#000'; g.fillRect(0, 0, S, S); g.fillStyle = '#fff';
+  const r = rng(2024), gauss = () => (r() + r() + r() - 1.5) * 1.15;
+  for (let c = 0; c < 30; c++) {
+    const cx = r() * S, cy = r() * S, rad = 34 + r() * 46, n = 46 + Math.floor(r() * 50);
+    for (let i = 0; i < n; i++) {
+      const x = cx + gauss() * rad, y = cy + gauss() * rad, a = r() * Math.PI, w = 7 + r() * 7, h = w * (0.42 + r() * 0.2);
+      for (let dx = -S; dx <= S; dx += S) for (let dy = -S; dy <= S; dy += S) { g.beginPath(); g.ellipse(x + dx, y + dy, w, h, a, 0, Math.PI * 2); g.fill(); }
+    }
+  }
+  // 邊緣糊一點（光斑是軟的）；糊的時候九宮格貼一次，接縫才連續
+  { const c2 = document.createElement('canvas'); c2.width = c2.height = S; const g2 = c2.getContext('2d'); g2.filter = 'blur(2.2px)'; for (let dx = -S; dx <= S; dx += S) for (let dy = -S; dy <= S; dy += S) g2.drawImage(cv, dx, dy); g.filter = 'none'; g.drawImage(c2, 0, 0); }
+  const d = g.getImageData(0, 0, S, S).data, tex = new THREE.CanvasTexture(cv);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter; tex.generateMipmaps = true; tex.anisotropy = 4; tex.needsUpdate = true;
+  const px = (x, y) => d[((((y % S) + S) % S) * S + (((x % S) + S) % S)) * 4] / 255;
+  const sample = (u, v) => { const x = (u - Math.floor(u)) * S, y = (1 - (v - Math.floor(v))) * S, x0 = Math.floor(x), y0 = Math.floor(y), tx = x - x0, ty = y - y0;
+    return (px(x0, y0) * (1 - tx) + px(x0 + 1, y0) * tx) * (1 - ty) + (px(x0, y0 + 1) * (1 - tx) + px(x0 + 1, y0 + 1) * tx) * ty; };
+  return { tex, sample };
+}
 
 // ── 可拼接雜訊 ──
 function rng(seed) { let x = seed >>> 0 || 1; return () => ((x = (x * 1664525 + 1013904223) >>> 0) / 4294967296); }

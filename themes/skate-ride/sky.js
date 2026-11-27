@@ -44,7 +44,7 @@ export function makeCloudPass(noise) {
       uniform float uDark, uNearMask, uMistTop, uFrame, uFlash, uRain, uMistBase;
       uniform vec3 uSkyHor;
       varying vec2 vUv;
-      const float BASE = 300., TOP = 1150.;
+      const float BASE = 320., TOP = 1500.;
       float cloudD(vec3 p){
         float hN = (p.y - BASE)/(TOP - BASE);
         vec2 w = p.xz + uCloudOff;
@@ -54,9 +54,9 @@ export function makeCloudPass(noise) {
         vec4 n = texture(uNoise3, vec3(w.x, p.y*1.25, w.y)/1300.);
         float shape = (cov*0.58 + n.r*0.42)*prof;
         float th = mix(0.74, 0.30, uCover);
-        float d = smoothstep(th, th + 0.10, shape);
+        float d = smoothstep(th, th + 0.045, shape);
         float det = texture(uNoise3, vec3(w.x, p.y, w.y)/330. + .5).g;
-        return clamp(d - (1.-det)*0.42*(1.-d*0.7), 0., 1.);
+        return clamp(d*1.25 - (1.-det)*0.5*(1.-d*0.6), 0., 1.);
       }
       float mistD(vec3 p){
         p.y -= uMistBase;
@@ -102,7 +102,7 @@ export function makeCloudPass(noise) {
           if (t1 > t0) {
             const int N = 26; float st = (t1 - t0)/float(N), t = t0 + st*jit;
             float phase = 0.55 + 2.4*pow(sd, 9.) + 0.5*pow(sd, 2.);
-            vec3 sunC = uSunCol*phase*(1.-uDark*0.55), ambTop = (uAmbCol*0.95 + uSkyHor*0.35)*(1.-uDark*0.72), ambBot = ambTop*mix(0.42, 0.10, uDark);
+            vec3 sunC = uSunCol*phase*(1.-uDark*0.55), ambTop = (uAmbCol*0.95 + uSkyHor*0.35)*(1.-uDark*0.72), ambBot = ambTop*mix(0.5, 0.10, uDark)*mix(vec3(0.72,0.84,1.12), vec3(1.), uDark);
             ambTop += uFlash*vec3(0.9,0.95,1.2)*2.2; ambBot += uFlash*vec3(0.9,0.95,1.2)*3.;
             for (int i = 0; i < N; i++) {
               vec3 p = ro + rd*t; float d = cloudD(p);

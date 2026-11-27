@@ -51,31 +51,50 @@ export function makeTerrain() {
         vec3 nG = normalize(cross(dFdx(vW), dFdy(vW))); if (dot(nG, V) < 0.) nG = -nG;
         vec3 n = normalize(vN);
         float ry = roadY(z), h = vW.y - ry, aw = fwidth(a)*0.75 + 1e-4;
-        vec3 alb; float sh = 1., spec = 0.;
+        vec3 alb; float sh = 1., spec = 0., bounce = 0., warm = 0.;
         if (abs(a) < WALL) {
-          // 柏油：淺灰、補丁、輪跡；橘黃中線、白邊線
-          n = nG;
-          vec3 asph = vec3(0.155,0.16,0.18)*(0.86 + 0.28*fine)*(0.9 + 0.2*mid);
-          asph = mix(asph, asph*0.8, smoothstep(.55,.7,big)*0.6);
-          asph *= 1. - 0.10*(smoothstep(0.5,0.,abs(abs(a)-1.0)) + smoothstep(0.5,0.,abs(abs(a)-2.35)));
-          float wear = 0.78 + 0.22*smoothstep(0.3,0.6,mid);
-          asph = mix(asph, vec3(0.70,0.40,0.05), smoothstep(0.075+aw, 0.075-aw, abs(a))*wear);
-          asph = mix(asph, vec3(0.62,0.62,0.59), smoothstep(0.075+aw, 0.075-aw, abs(abs(a)-3.02))*wear);
+          // 柏油：手繪底＋貼花；橘黃中線、白邊線。照到太陽的地方偏金（目標圖的光斑是暖的）
+          n = nG; warm = 1.;
+          vec3 asph = mix(texture2D(uTexRoad, gp/2.4).rgb, texture2D(uTexRoad, gp/8. + .5).rgb, 0.35)*1.05;
+          asph *= mix(vec3(0.82,0.86,0.95), vec3(1.14,1.08,0.98), smoothstep(.3,.7,big))*(0.9 + 0.2*mid);   // 大尺度的冷暖變化，蓋掉重複感
+          // 方形補丁：每 24 公尺一格，有的有、有的沒有；顏色深一點、顆粒不同、邊上一圈補膠
+          { float cs = floor(s/24.), hh = fract(sin(mod(cs, 40.)*91.7)*4375.85), h2 = fract(hh*17.3);
+            vec2 c = vec2(mix(-2.1, 2.0, h2), (cs + 0.25 + 0.5*fract(hh*7.1))*24.), hs = vec2(0.55 + 0.6*fract(hh*3.3), 1.3 + 2.6*fract(hh*5.9));
+            vec2 dd = abs(vec2(a, s) - c) - hs; float bd = max(dd.x, dd.y);
+            float inP = step(0.55, hh)*smoothstep(0.03, -0.03, bd);
+            asph = mix(asph, texture2D(uTexRoad, gp/1.6 + .37).rgb*0.72*vec3(0.95,0.97,1.04), inP);
+            asph *= 1. - 0.5*step(0.55, hh)*smoothstep(0.05, 0.015, abs(bd)); }
+          // 裂縫：雜訊的等值線當裂縫走向，只在某幾段出現；補過膠所以是深色
+          { float cn = texture2D(uNoise, gp/8.).r + (fine - .5)*0.06, cm = smoothstep(0.50, 0.62, texture2D(uNoise, gp/32. + .21).g);
+            float cw = fwidth(cn)*1.2 + 1e-4; asph *= 1. - 0.6*cm*smoothstep(0.012 + cw, 0.004, abs(cn - 0.5)); }
+          // 輪跡：兩道淡淡的深色帶，沿路時有時無
+          asph *= 1. - 0.13*(smoothstep(0.45,0.,abs(abs(a)-1.0)) + smoothstep(0.45,0.,abs(abs(a)-2.35)))*smoothstep(0.35, 0.65, texture2D(uNoise, vec2(a*0.3, s/60.)).a);
+          // 標線：邊緣剝落、中間磨損
+          float chip = smoothstep(0.22, 0.36, texture2D(uNoise, gp/1.5).b + (mid - .5)*0.4), wear = chip*(0.8 + 0.2*fine);
+          asph = mix(asph, vec3(0.72,0.44,0.045), smoothstep(0.085+aw, 0.085-aw, abs(a) + (fine - .5)*0.03)*wear);
+          asph = mix(asph, vec3(0.66,0.66,0.62), smoothstep(0.08+aw, 0.08-aw, abs(abs(a)-3.02) + (fine - .5)*0.03)*wear);
+          // 落葉：半公尺一格，偶爾一片
+          { vec2 lc = floor(gp/0.5), lf = fract(gp/0.5) - .5; float lh = fract(sin(dot(mod(lc, 1920.), vec2(12.99, 78.23)))*43758.5);
+            float an = lh*40.; vec2 lr = vec2(cos(an)*lf.x + sin(an)*lf.y, -sin(an)*lf.x + cos(an)*lf.y);
+            float leafM = step(0.988 - 0.01*step(a, -1.), lh)*smoothstep(0.02, -0.02, length(lr*vec2(1., 2.2)) - 0.16);
+            asph = mix(asph, mix(vec3(0.42,0.36,0.05), vec3(0.20,0.30,0.05), fract(lh*9.)), leafM); }
           spec = 1.;
           // 路肩：水泥、伸縮縫；牆腳與護欄下長雜草
-          vec3 conc = vec3(0.29,0.285,0.27)*(0.85 + 0.3*mid);
+          vec3 conc = vec3(0.27,0.262,0.245)*(0.85 + 0.3*mid)*(0.8 + 0.4*fine);
           conc *= 1. - 0.35*smoothstep(0.03+fwidth(s), 0.03, abs(fract(s/3.)-.5)*3.);
+          // 緣石／側溝：路緣外一排長條石，石與石之間有縫，內緣一道暗線
+          { float kb = smoothstep(RW + 0.36 + aw, RW + 0.36 - aw, abs(a)), jt = smoothstep(0.02 + fwidth(s), 0.02, abs(fract(s/0.6) - .5)*0.6);
+            vec3 kerb = vec3(0.30,0.295,0.28)*(0.75 + 0.5*texture2D(uNoise, vec2(floor(s/0.6)*0.37, 0.5)).r)*(1. - 0.5*jt);
+            conc = mix(conc, kerb, kb); conc *= 1. - 0.5*smoothstep(0.05, 0.0, abs(abs(a) - RW - 0.36)); }
           float weed = a < 0. ? smoothstep(WALL-0.55, WALL-0.05, b + (fine-.5)*0.5) : smoothstep(3.75, 4.3, a + (fine-.5)*0.6);
           conc = mix(conc, mix(vec3(0.04,0.12,0.025), vec3(0.11,0.22,0.045), mid), weed*0.9);
           float sm = smoothstep(RW - aw, RW + aw, abs(a));
           alb = mix(asph, conc, sm); spec *= 1. - sm;
         } else if (b >= WALL && b < WALL + 0.09 && nG.y < 0.6) {
           // 擋土牆：方塊分割、雨痕、牆腳青苔
-          n = nG;
-          float row = floor(h/0.6), bx = fract(s/1.2 + row*0.5), by = fract(h/0.6);
-          float joint = max(smoothstep(0.035, 0.012, min(bx, 1.-bx)*1.2), smoothstep(0.03, 0.01, min(by, 1.-by)*0.6));
+          n = nG; bounce = 0.62; warm = 0.8;
           float streak = texture2D(uNoise, vec2(s/3., h/14.)).a;
-          alb = vec3(0.33,0.325,0.305)*(0.8 + 0.3*mid)*(1. - 0.3*joint)*(1. - 0.35*smoothstep(0.45,0.75,streak));
+          alb = texture2D(uTexWall, vec2(s/4.8, h/2.4)).rgb*1.15*(1. - 0.3*smoothstep(0.45,0.75,streak))*mix(vec3(0.9,0.93,1.0), vec3(1.08,1.03,0.95), big);
           alb = mix(alb, vec3(0.06,0.14,0.04), smoothstep(0.5, 0.1, h + (fine-.5)*0.6)*0.8);
           alb = mix(alb, vec3(0.07,0.17,0.04), smoothstep(wallH(s)-0.35, wallH(s), h + (fine-.5)*0.5)*0.9);
         } else if (a < 0.) {
@@ -87,7 +106,7 @@ export function makeTerrain() {
           float fineH = texture2D(uNoise, hp/4.).b;
           float tree = smoothstep(1.2, 4.5, t + (mid-.5)*3.);
           n = normalize(n + vec3(-gr.x, 0., -gr.y)*11.*tree);
-          vec3 grass = mix(vec3(0.04,0.115,0.022), vec3(0.095,0.19,0.036), fineH);
+          vec3 grass = texture2D(uTexGrass, hp/3.).rgb*mix(vec3(0.8,0.9,0.62), vec3(1.25,1.2,0.7), smoothstep(0.3, 0.7, texture2D(uNoise, hp/24.).r));
           float cc = c0 + (fineH - .5)*0.16;
           vec3 leaf = mix(vec3(0.014,0.060,0.034), vec3(0.050,0.150,0.036), smoothstep(0.40, 0.46, cc));
           leaf = mix(leaf, vec3(0.085,0.18,0.036), smoothstep(0.55, 0.60, cc));
@@ -97,10 +116,11 @@ export function makeTerrain() {
           // 海崖：崖頂草、往下露出岩層、海面附近濕暗
           float drop = -h;
           vec2 cp = vec2(a + drop*0.8, s); fine = texture2D(uNoise, cp/4.).b; mid = texture2D(uNoise, cp/16.).a;
-          vec3 grass = mix(vec3(0.045,0.12,0.022), vec3(0.11,0.195,0.038), fine);
-          float strata = texture2D(uNoise, vec2(s/60., vW.y/5.)).a;
-          vec3 rock = mix(vec3(0.13,0.105,0.085), vec3(0.31,0.25,0.17), smoothstep(0.3,0.7,strata))*(0.8 + 0.4*fine);
-          float rk = smoothstep(2.5, 7., drop + (mid-.5)*6.)*smoothstep(0.90, 0.66, n.y + (mid-.5)*0.3);
+          vec3 grass = texture2D(uTexGrass, cp/3.).rgb*vec3(0.8,0.88,0.68);
+          vec3 nR = normalize(cross(dFdx(vW), dFdy(vW))); if (nR.y < 0.) nR = -nR;
+          vec3 rock = mix(texture2D(uTexRock, vec2(s/6., vW.y/6.)).rgb, texture2D(uTexRock, vec2(s/6., a/6.)).rgb*0.85, smoothstep(0.55, 0.85, nR.y))*1.0;
+          n = normalize(mix(n, nR, 0.7));                                           // 岩面用面的法線：階與階之間有明暗
+          float rk = max(smoothstep(1.2, 3.0, drop + (mid-.5)*2.)*smoothstep(0.93, 0.75, nR.y + (mid-.5)*0.25), smoothstep(5., 9., drop));
           rk = max(rk, smoothstep(SEA - 7., SEA - 3., drop));
           alb = mix(grass, rock, rk);
           alb *= mix(1., 0.45, smoothstep(-SEA + 2.6, -SEA + 0.6, vW.y));
@@ -116,8 +136,9 @@ export function makeTerrain() {
           vec2 q = vW.xz - uSk.xy;
           float sd = min(seg(q, -uSkDir*0.38, uSkDir*0.38) - 0.07, seg(q, L*0.15, L*uSk.w) - 0.13);
           sh *= 1. - 0.8*uShadow*uSk.z*smoothstep(0.16, 0.0, sd);
-        }
-        vec3 col = alb*(uSunCol*mix(max(dot(n,uSun),0.), celBand(dot(n,uSun)), 0.85)*sh*cloudShade(vW) + uAmbCol*(0.62 + 0.38*n.y)*(0.8 + 0.2*sh));
+          sh *= komorebi(a, s, 0.);
+        } else if (a < 0.) sh *= mix(komorebi(a, s, clamp(h, 0., 5.)), 1., max(max(smoothstep(WALL + 2., WALL + 8., b), bounce*0.3), b > WALL + 0.1 ? 0.5 : 0.));
+        vec3 col = alb*(uSunCol*mix(vec3(1.), vec3(1.32,1.0,0.60), warm)*max(mix(max(dot(n,uSun),0.), celBand(dot(n,uSun)), 0.85), bounce)*sh*cloudShade(vW) + uAmbCol*(0.62 + 0.38*n.y)*(0.8 + 0.2*sh));
         vec3 Hh = normalize(uSun + V);
         col += uSunCol*pow(max(dot(n,Hh),0.), mix(40.,200.,uWet))*(0.05 + 0.9*uWet)*spec*sh;      // 柏油反光
         gl_FragColor = vec4(applyFog(col, vW), 1.);
@@ -284,79 +305,25 @@ export function makeRoadside() {
   return out;
 }
 
-// ── 樹：一團一團的樹冠（幾顆抖過的二十面體）＋樹幹；長在山坡上（跟條帶同一個 mapPos），牆頂那一排最密 ──
-export function makeTrees(small) {
-  const parts = [];
-  const blob = (r, x, y, z) => {
-    const g = new THREE.IcosahedronGeometry(r, 1), p = g.attributes.position, seen = new Map();
-    for (let i = 0; i < p.count; i++) { const key = [p.getX(i), p.getY(i), p.getZ(i)].map(v => v.toFixed(3)).join(','); if (!seen.has(key)) seen.set(key, 0.82 + rnd() * 0.36); const k = seen.get(key); p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * 0.86, p.getZ(i) * k); }
-    g.translate(x, y, z); const n = g.attributes.position.count, nor = new Float32Array(n * 3), q = g.attributes.position;
-    for (let i = 0; i < n; i++) { const v = new THREE.Vector3(q.getX(i) - x * 0.5, q.getY(i) - 1.3, q.getZ(i) - z * 0.5).normalize(); nor.set([v.x, v.y, v.z], i * 3); }   // 法線從整團的中心往外：整棵樹當一顆球打光
-    g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); return paint(g, '#ffffff');
-  };
-  parts.push(blob(1.0, 0, 1.75, 0), blob(0.78, 0.72, 1.45, 0.2), blob(0.72, -0.62, 1.5, -0.35), blob(0.66, 0.1, 1.4, 0.75), blob(0.6, -0.2, 2.35, 0.1));
-  parts.push(paint(new THREE.CylinderGeometry(0.07, 0.11, 1.3, 6).translate(0, 0.55, 0), '#000000'));
-  const geo = mergeGeometries(parts);
-  const inst = [], n = small ? 380 : 620;
-  for (let i = 0; i < n; i++) {
-    const r = rnd(), sea = rnd() < 0.1;
-    const a = sea ? 4.9 + rnd() * 2.2 : -(WALL + 0.9 + (r < 0.3 ? rnd() * 2.2 : Math.pow(rnd(), 1.6) * 75));
-    inst.push({ S: rnd() * P, a, rot: rnd() * 6.283, scale: sea ? 0.28 + rnd() * 0.3 : 1.5 + rnd() * 1.7 + (-a > 20 ? 1 : 0), b: [rnd(), rnd(), rnd(), sea ? 1 : 0] });
-  }
-  const g = new THREE.InstancedBufferGeometry(); for (const k of ['position', 'normal', 'color']) g.attributes[k] = geo.attributes[k];
-  const a = new Float32Array(inst.length * 4), b = new Float32Array(inst.length * 4);
-  inst.forEach((v, i) => { a.set([v.S, v.a, v.rot, v.scale], i * 4); b.set(v.b, i * 4); });
-  g.setAttribute('iA', new THREE.InstancedBufferAttribute(a, 4)); g.setAttribute('iB', new THREE.InstancedBufferAttribute(b, 4)); g.instanceCount = inst.length;
-  const mat = new THREE.ShaderMaterial({
-    uniforms: Object.assign({ uTail: { value: 90 } }, U),
-    vertexShader: /* glsl */`
-      ${LIGHT_GLSL}
-      ${TERRAIN_GLSL}
-      ${POOL_VERT}
-      attribute vec4 color;
-      varying vec3 vW, vN, vL; varying vec3 vT; varying float vLeaf;
-      void main(){
-        float z = wrapZ(iA.x), c0 = cos(iA.z), s0 = sin(iA.z);
-        vec3 q = rotY(position*iA.w*vec3(1., 0.85 + 0.4*iB.x, 1.), c0, s0);
-        vec3 base = mapPos(iA.y, z); base.y -= 0.25*iA.w;
-        float sway = sin(uTime*(1.1 + iB.y) + iA.x)*0.035*uWind*q.y;
-        vec3 p = base + q + vec3(sway, 0., sway*0.6);
-        vW = p; vL = q + iA.x; vN = rotY(normal, c0, s0); vLeaf = color.r;
-        vT = vec3(iB.x, iB.z, iB.w);
-        gl_Position = projectionMatrix*viewMatrix*vec4(p, 1.);
-      }`,
-    fragmentShader: /* glsl */`
-      ${LIGHT_GLSL}
-      varying vec3 vW, vN, vL; varying vec3 vT; varying float vLeaf;
-      void main(){
-        vec3 n = normalize(vN);
-        float nz = texture2D(uNoise, vL.xz/3. + vL.y*0.31).b;
-        float ndl = dot(n, uSun) + (nz - .5)*0.5;                                // 明暗交界帶一點葉叢的碎邊
-        vec3 dark = vec3(0.014,0.060,0.036), mid = vec3(0.045,0.135,0.032), lit = vec3(0.10,0.205,0.04);
-        mid = mix(mid, vec3(0.055,0.14,0.022), vT.y*0.6); lit = mix(lit, vec3(0.145,0.225,0.036), vT.x*0.5);
-        vec3 alb = mix(dark, mid, smoothstep(-0.25, -0.12, ndl)); alb = mix(alb, lit, smoothstep(0.38, 0.5, ndl));
-        if (vLeaf < 0.5) alb = vec3(0.075,0.05,0.035);
-        vec3 col = alb*(uSunCol*(0.10 + 0.9*smoothstep(-0.3, 0.45, ndl))*cloudShade(vW) + uAmbCol*(0.55 + 0.35*n.y));
-        gl_FragColor = vec4(applyFog(col, vW), 1.);
-      }`,
-  });
-  const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.matrixAutoUpdate = false;
-  return m;
-}
-
 // ── 路邊的草：護欄腳下、崖頂、擋土牆頂與牆腳。一池草葉每 96 公尺循環一次（96 整除 P，草釘在 station 上）──
 export function makeGrass(small) {
-  const L = 96, tail = 10, count = small ? 22000 : 44000;
+  const L = 96, tail = 10, count = small ? 26000 : 56000;
   const g = new THREE.InstancedBufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, 0, 0, 1, 0, 0, -0.62, 0.5, 0, 0.62, 0.5, 0, 0, 1, 0]), 3));
   g.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4]);
   const a = new Float32Array(count * 4), b = new Float32Array(count * 4);
-  for (let i = 0; i < count; i++) {
-    const r = rnd(); let lat, h;
-    if (r < 0.42) { lat = 3.5 + Math.pow(rnd(), 0.8) * 3.2; h = 0.12 + rnd() * 0.22 + (lat > 4.3 ? 0.12 : 0); }                       // 護欄腳下到崖頂
-    else if (r < 0.85) { lat = -(WALL + 0.13 + Math.pow(rnd(), 1.5) * 3.4); h = 0.4 + rnd() * 0.45; }       // 牆頂
-    else { lat = -(WALL - 0.03 - Math.pow(rnd(), 2) * 0.5); h = 0.16 + rnd() * 0.22; }                      // 牆腳
-    a.set([rnd() * L, lat, rnd() * 6.283, h], i * 4); b.set([rnd(), rnd(), rnd(), rnd()], i * 4);
+  for (let i = 0; i < count;) {
+    // 一叢：共用位置、朝向、色調、高度，葉片在半徑內散開
+    const r = rnd(); let lat, h, rad;
+    if (r < 0.40) { lat = 3.5 + Math.pow(rnd(), 0.8) * 3.2; h = 0.12 + rnd() * 0.22 + (lat > 4.3 ? 0.14 : 0); rad = 0.10; }           // 護欄腳下到崖頂
+    else if (r < 0.86) { lat = -(WALL + 0.13 + Math.pow(rnd(), 1.4) * 5.5); h = 0.4 + rnd() * 0.5; rad = 0.2; }     // 牆頂
+    else { lat = -(WALL - 0.03 - Math.pow(rnd(), 2) * 0.5); h = 0.16 + rnd() * 0.22; rad = 0.08; }                // 牆腳
+    const S0 = rnd() * L, rot = rnd() * 6.283, tint = rnd(), warm = rnd(), n = 5 + Math.floor(rnd() * 7), plume = lat < -WALL && rnd() < 0.10;
+    for (let j = 0; j < n && i < count; j++, i++) {
+      const pl = plume && j < 2;                                                 // 芒花：比草高一截、頂端一穗米白
+      const la = lat + (rnd() - 0.5) * 2 * rad; a.set([(S0 + (rnd() - 0.5) * 2 * rad + L) % L, lat < -WALL ? Math.min(la, -(WALL + 0.13)) : lat > 0 ? Math.max(la, 3.42) : Math.max(Math.min(la, -(WALL - 0.55)), -(WALL - 0.02)), rot + (rnd() - 0.5) * 0.9, h * (0.6 + rnd() * 0.6) * (pl ? 2.3 : 1)], i * 4);
+      b.set([rnd(), pl ? 2 : rnd() * 0.99, warm, tint], i * 4);
+    }
   }
   g.setAttribute('iA', new THREE.InstancedBufferAttribute(a, 4)); g.setAttribute('iB', new THREE.InstancedBufferAttribute(b, 4)); g.instanceCount = count;
   const mat = new THREE.ShaderMaterial({
@@ -371,18 +338,23 @@ export function makeGrass(small) {
         vec3 p = mapPos(iA.y, z);
         vec2 gp = vec2(iA.y, uD - z);
         float gust = texture2D(uNoise, vec2(gp.x*0.03 - uTime*uWind*0.06, gp.y/120. + uTime*0.013)).a;
-        float t = position.y, flower = step(0.955, iB.y), side = position.x, tt = t;
+        float plume = step(1.5, iB.y), flower = step(0.965, iB.y)*(1. - plume), t = position.y, side = position.x, tt = t;
         if (flower > 0.5) { if (t > 0.4 && t < 0.6) { tt = 0.86; side *= 2.2; } if (t < 0.4) side *= 0.4; }
+        if (plume > 0.5) { if (t > 0.4 && t < 0.6) { tt = 0.72; side *= 2.6; } if (t < 0.4) side *= 0.35; }
         float hgt = iA.w*smoothstep(0., 9., z + ${L - tail}.)*(1. + flower*0.25), wid = 0.011 + 0.013*iB.x;
         float sway = (0.10 + 0.7*gust)*uWind + sin(uTime*(2.2 + iB.z*2.5) + iB.z*40. + iA.x*0.6)*0.08*(0.4 + uWind);
         p.xz += vec2(cos(iA.z), sin(iA.z)*0.4)*side*wid + vec2(-0.8, 0.5)*sway*hgt*tt*tt;      // 風從海往山吹
         p.y += hgt*tt*(1. - 0.3*sway*sway*tt);
         vW = p;
         vec3 V = normalize(cameraPosition - p);
-        vec3 c = mix(vec3(0.030,0.095,0.020), vec3(0.11,0.215,0.040), tt)*(0.8 + 0.4*iB.w);
-        c = mix(c, vec3(0.19,0.21,0.06), step(0.8, iB.z)*0.5*tt);
-        vec3 lit = c*(uSunCol*(0.45 + 0.25*gust)*cloudShade(p) + uAmbCol*0.9) + c*uSunCol*pow(max(dot(-V, uSun), 0.), 3.)*0.6*tt;
-        if (flower > 0.5 && t > 0.4) { vec3 fc = iB.x < 0.45 ? vec3(0.80,0.78,0.70) : (iB.x < 0.8 ? vec3(0.80,0.55,0.08) : vec3(0.78,0.36,0.50)); lit = fc*(uSunCol*0.55*cloudShade(p) + uAmbCol*0.8); }
+        // 根部深、葉尖亮；同叢同色調；風過的地方整片亮起來（亮帶跟著陣風走）
+        vec3 c = mix(vec3(0.016,0.062,0.026), mix(vec3(0.12,0.25,0.035), vec3(0.26,0.33,0.045), iB.w), tt*tt)*(0.85 + 0.3*iB.z);
+        float streak = smoothstep(0.55, 0.8, gust)*min(uWind*1.6, 1.4);
+        c *= 1. + 0.7*streak*tt;
+        float kshade = mix(komorebi(iA.y, uD - z, 0.4), 1., max(smoothstep(-WALL - 2., -WALL - 8., iA.y), 0.45));
+        vec3 lit = c*(uSunCol*(0.5 + 0.3*gust)*cloudShade(p)*kshade + uAmbCol*0.9) + c*uSunCol*pow(max(dot(-V, uSun), 0.), 3.)*0.6*tt*kshade;
+        if (plume > 0.5 && t > 0.4) lit = vec3(0.62,0.56,0.40)*(uSunCol*0.5*cloudShade(p)*kshade + uAmbCol*0.8);
+        if (flower > 0.5 && t > 0.4) { vec3 fc = iB.x < 0.5 ? vec3(0.82,0.80,0.74) : (iB.x < 0.75 ? vec3(0.80,0.58,0.08) : vec3(0.50,0.30,0.72)); lit = fc*(uSunCol*0.55*cloudShade(p) + uAmbCol*0.8); }
         vCol = lit;
         gl_Position = projectionMatrix*viewMatrix*vec4(p, 1.);
       }`,

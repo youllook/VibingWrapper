@@ -11,7 +11,7 @@ const KEYS = { 0: 'absent', 1: 'clear', 2: 'overcast', 3: 'storm', 4: 'clearing'
 // sun 主光倍率；dusk 往黃昏色偏；exposure 曝光；sat 飽和度；wet 路面反光
 export const PARAMS = {
   absent:   { speed: 0,    w: 0,    tuck: 0, carve: 0.6, carveLen: 30, swell: 0.6,  chop: 0.6, white: 0.02, cover: 0.42, dark: 0.03, mist: 0.30, wind: 0.25, part: 0.3,  streak: 1.0, sun: 0.95, dusk: 1, exposure: 1.0,  sat: 1.12, wet: 0 },
-  clear:    { speed: 8.5,  w: 0.15, tuck: 0, carve: 1.15, carveLen: 30, swell: 0.9, chop: 1.0, white: 0.06, cover: 0.48, dark: 0,    mist: 0.12, wind: 0.5,  part: 0.5,  streak: 1.2, sun: 1.0,  dusk: 0, exposure: 1.0,  sat: 1.12, wet: 0 },
+  clear:    { speed: 8.5,  w: 0.15, tuck: 0, carve: 1.15, carveLen: 30, swell: 0.9, chop: 1.0, white: 0.06, cover: 0.46, dark: 0,    mist: 0.04, wind: 0.6,  part: 0.5,  streak: 1.2, sun: 1.0,  dusk: 0, exposure: 1.0,  sat: 1.12, wet: 0 },
   overcast: { speed: 6.5,  w: 0.30, tuck: 0, carve: 1.5,  carveLen: 44, swell: 1.2, chop: 1.3, white: 0.25, cover: 0.76, dark: 0.35, mist: 1.0,  wind: 0.65, part: 0.6,  streak: 1.2, sun: 0.45, dusk: 0, exposure: 1.0,  sat: 0.95, wet: 0.1 },
   storm:    { speed: 15,   w: 0.60, tuck: 1, carve: 0.45, carveLen: 60, swell: 2.2, chop: 1.5, white: 1,    cover: 0.88, dark: 0.85, mist: 0.3,  wind: 1.7,  part: 1.0,  streak: 2.6, sun: 0.3,  dusk: 0, exposure: 1.1,  sat: 0.9,  wet: 0.5 },
   clearing: { speed: 6,    w: 0.20, tuck: 0, carve: 1.6,  carveLen: 46, swell: 1.3, chop: 1.0, white: 0.2,  cover: 0.5,  dark: 0.1,  mist: 0.3,  wind: 0.5,  part: 0.6,  streak: 1.2, sun: 1.35, dusk: 0, exposure: 1.05, sat: 1.15, wet: 0.35 },
