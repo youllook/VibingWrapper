@@ -1,4 +1,5 @@
-// 滑板少年：three.js 基本形狀拼的（之後換成 Tripo 的 GLB），動作全部程序化。
+// 滑板手：動作全部程序化。預設載入真模型（models/skater_girl.glb，Mixamo 骨架，見下面 attachModel／poseRig），
+// 姿勢來源仍是基本形狀拼的積木人（?skater=box 時直接顯示它）。
 // 座標（root 內）：板頭朝 −Z、右手邊 +X、地面 y＝0。一般站姿（regular）：左腳在前、胸口朝 +X（海那一側）。
 // 做法：每個姿勢是一組數字（骨盆位置與朝向、上身前彎與扭轉、頭、兩腳落點、兩手落點），幾個姿勢按權重混合；
 // 腿與手臂是兩節骨的 IK（給髖／肩與落點，膝／肘往指定方向彎）。
@@ -18,7 +19,7 @@ const POSE = {
   cruise: { hip: [0.03, DECK + ANKLE + 0.63, 0.01], yaw: -HALF + 0.42, bend: 0.22, twist: 0.30, roll: 0, hYaw: 0.72, hPitch: 0.05,
     fF: [0, DECK, -0.20, -HALF + 0.55, 0], fB: [0, DECK, 0.22, -HALF + 0.05, 0], hL: [-0.12, -0.40, -0.16], hR: [0.13, -0.38, 0.03] },
   tuck: { hip: [0.03, DECK + ANKLE + 0.37, 0.05], yaw: -HALF + 0.72, bend: 1.12, twist: 0.22, roll: 0, hYaw: 0.5, hPitch: 0.85,
-    fF: [0, DECK, -0.22, -HALF + 0.6, 0], fB: [0, DECK, 0.24, -HALF + 0.1, 0], hL: [0.10, -0.27, 0.22], hR: [-0.10, -0.27, 0.22] },
+    fF: [0, DECK, -0.22, -HALF + 0.6, 0], fB: [0, DECK, 0.24, -HALF + 0.1, 0], hL: [-0.03, -0.30, 0.27], hR: [0.03, -0.30, 0.27] },
   push: { hip: [-0.01, DECK + ANKLE + 0.65, -0.07], yaw: -0.35, bend: 0.34, twist: 0.1, roll: 0, hYaw: 0.25, hPitch: 0.1,
     fF: [0, DECK, -0.17, -0.15, 0], fB: [0.21, 0, 0.1, -0.1, 0], hL: [-0.10, -0.40, -0.08], hR: [0.10, -0.40, 0.02] },
   brake: { hip: [0.05, DECK + ANKLE + 0.67, 0.02], yaw: -0.42, bend: 0.04, twist: -0.1, roll: 0, hYaw: 0.3, hPitch: 0,
@@ -99,6 +100,91 @@ export function makeSkater() {
     e.copy(pole).addScaledVector(d, -pole.dot(d)); if (e.lengthSq() < 1e-6) e.set(0, 0, 1); e.normalize();
     b.copy(a).addScaledVector(d, x).addScaledVector(e, h);
   }
+
+  // ── 真模型（Tripo 生成 → 重拓撲 → Mixamo 骨架，models/skater_girl.glb）──
+  // 姿勢還是上面那一套數字：骨盆／上身／頭的轉動直接套到 Hips／Spine×3／Neck／Head（相對綁定姿勢的差），
+  // 腿與手臂用同一支兩節骨 IK 算出膝／肘的位置，再把 UpLeg／Leg、Arm／ForeArm 轉過去指著它；腳掌的朝向＝鞋底的朝向。
+  // 模型座標：臉朝 +Z、左手邊 +X、腳底 y＝0；掛進來時轉 180° 並放大到身高 1.65 公尺。
+  let rig = null;
+  const R = { W: {}, P: {} }, LIFT = 0.07;      // 她的腿＋腳踝比積木人長：骨盆抬高一點
+  const PARENT = { Spine: 'Hips', Spine1: 'Spine', Spine2: 'Spine1', Neck: 'Spine2', Head: 'Neck' };
+  for (const sd of ['Left', 'Right']) Object.assign(PARENT, { [sd + 'UpLeg']: 'Hips', [sd + 'Leg']: sd + 'UpLeg', [sd + 'Foot']: sd + 'Leg', [sd + 'Shoulder']: 'Spine2', [sd + 'Arm']: sd + 'Shoulder', [sd + 'ForeArm']: sd + 'Arm', [sd + 'Hand']: sd + 'ForeArm' });
+  const Qn = () => new THREE.Quaternion(), qT = Qn(), qA = Qn(), qB = Qn(), qF = Qn(), qTw = Qn(), D0 = Qn(), D1 = Qn(), D2 = Qn(), qI = Qn();
+  const ra = V(), rb = V(), rc = V(), rd = V(), re = V(), rf = V(), rp = V(), rdir = V();
+  function attachModel(model, height = 1.65) {
+    model.updateMatrixWorld(true);
+    const bones = {}, bindQ = {}, bindP = {};
+    model.traverse(o => {
+      if (o.isBone) { const n = o.name.replace(/^mixamorig:?/, ''); bones[n] = o; bindQ[n] = o.getWorldQuaternion(Qn()); bindP[n] = o.getWorldPosition(V()); }
+      if (o.isSkinnedMesh) {   // Tripo 的材質是半透明混合：換成不透明的 toon 材質（跟場景同一套兩段明暗），只留底色貼圖
+        o.frustumCulled = false; const m = o.material;
+        o.material = new THREE.MeshToonMaterial({ map: m.map, gradientMap: grad, side: THREE.DoubleSide, transparent: false, depthWrite: true }); m.dispose();
+      }
+    });
+    for (const n in PARENT) if (!bones[n] || !bones[PARENT[n]]) { console.warn('skater model: missing bone', n); return false; }
+    const top = bindP.HeadTop_End ? bindP.HeadTop_End.y * 1.083 : 0.978;         // 頭頂骨再加頭髮
+    R.S = height / top; R.bones = bones; R.bindQ = bindQ; R.bindP = bindP;
+    const len = (a, b) => bindP[a].distanceTo(bindP[b]);
+    R.thigh = len('LeftUpLeg', 'LeftLeg'); R.shin = len('LeftLeg', 'LeftFoot'); R.uarm = len('LeftArm', 'LeftForeArm'); R.farm = len('LeftForeArm', 'LeftHand');
+    R.ankle = bindP.LeftFoot.y * R.S; R.reach = (R.uarm + R.farm) * R.S;
+    for (const c of body.children) c.visible = false;                             // 積木人藏起來（姿勢照算，當骨架的來源）
+    rig = new THREE.Group(); rig.scale.setScalar(R.S); rig.rotation.y = Math.PI; rig.add(model); body.add(rig);
+    return true;
+  }
+  const conj = (out, q) => out.set(-q.x, q.y, -q.z, q.w);                         // 身體座標的轉動 → 模型座標（繞 Y 轉 180° 的共軛）
+  const toM = v => v.set(-v.x / R.S, v.y / R.S, -v.z / R.S), dirM = v => v.set(-v.x, v.y, -v.z);
+  function setW(n, qw) {                                                          // 給骨頭的「模型座標朝向」，換算成相對父骨的轉動
+    const w = R.W[n] || (R.W[n] = Qn()); w.copy(qw); const pq = R.W[PARENT[n]];
+    if (pq) R.bones[n].quaternion.copy(qT.copy(pq).invert()).multiply(w); else R.bones[n].quaternion.copy(w);
+  }
+  const keepW = n => (R.W[n] || (R.W[n] = Qn())).copy(R.W[PARENT[n]]).multiply(R.bones[n].quaternion);   // 不驅動的骨頭：跟著父骨
+  const fk = n => (R.P[n] || (R.P[n] = V())).copy(R.bones[n].position).applyQuaternion(R.W[PARENT[n]]).add(R.P[PARENT[n]]);
+  const delta = (out, n) => out.copy(R.bindQ[n]).invert().premultiply(R.W[n]);    // 這根骨頭相對綁定姿勢轉了多少
+  // 把骨頭 n 轉到指向 dir：先繼承上一節的轉動 Dp，再補最小旋轉；給 bend 的話再繞骨軸扭到彎曲面（膝蓋／手肘才是鉸鏈）
+  function aim(n, child, Dp, dir, bend, Dout) {
+    rd.subVectors(R.bindP[child], R.bindP[n]).normalize().applyQuaternion(Dp);
+    Dout.copy(qB.setFromUnitVectors(rd, dir)).multiply(Dp);
+    if (bend) {
+      re.set(0, 0, 1).applyQuaternion(Dout); re.addScaledVector(dir, -re.dot(dir));
+      rf.copy(bend).addScaledVector(dir, -bend.dot(dir));
+      if (re.lengthSq() > 1e-6 && rf.lengthSq() > 1e-6) Dout.premultiply(qB.setFromUnitVectors(re.normalize(), rf.normalize()));
+    }
+    setW(n, qA.copy(Dout).multiply(R.bindQ[n]));
+  }
+  function poseRig(p, o, g, sit) {
+    const B = R.bones;
+    // 軀幹：骨盆、三節脊椎分攤上身的前彎與扭轉、脖子與頭
+    qTw.copy(pelvis.quaternion).multiply(torso.quaternion);
+    setW('Hips', conj(qA, pelvis.quaternion).multiply(R.bindQ.Hips));
+    B.Hips.position.copy(toM(ra.copy(pelvis.position))); R.P.Hips = B.Hips.position;
+    for (const [n, w] of [['Spine', 0.34], ['Spine1', 0.67], ['Spine2', 1]]) { qF.copy(pelvis.quaternion).multiply(qB.copy(qI).slerp(torso.quaternion, w)); fk(n); setW(n, conj(qA, qF).multiply(R.bindQ[n])); }
+    fk('Neck'); qF.copy(qTw).multiply(qB.copy(qI).slerp(head.quaternion, 0.4)); setW('Neck', conj(qA, qF).multiply(R.bindQ.Neck));
+    fk('Head'); qF.copy(qTw).multiply(head.quaternion); setW('Head', conj(qA, qF).multiply(R.bindQ.Head));
+    for (const Lg of legs) {
+      const sd = Lg.s < 0 ? 'Left' : 'Right';
+      fk(sd + 'UpLeg'); ra.copy(R.P[sd + 'UpLeg']);
+      // 腳踝＝鞋底中心往上、往腳跟一點（跟著腳掌的朝向）
+      rc.set(0, R.ankle, 0.07).applyQuaternion(Lg.shoe.quaternion).add(Lg.shoe.position); toM(rc);
+      rp.set(-Math.sin(p.yaw), 0.15, -Math.cos(p.yaw)).addScaledVector(rf.set(Math.cos(p.yaw), 0, -Math.sin(p.yaw)), Lg.s * 0.35); dirM(rp);
+      ik(ra, rc, R.thigh, R.shin, rp, rb); rp.copy(e);                            // e＝膝蓋彎出去的方向
+      delta(D0, 'Hips');
+      aim(sd + 'UpLeg', sd + 'Leg', D0, rdir.subVectors(rb, ra).normalize(), rp, D1);
+      aim(sd + 'Leg', sd + 'Foot', D1, rdir.subVectors(rc, rb).normalize(), null, D2);
+      setW(sd + 'Foot', conj(qA, Lg.shoe.quaternion).multiply(R.bindQ[sd + 'Foot']));
+    }
+    for (const A of arms) {
+      const sd = A.s < 0 ? 'Left' : 'Right', hnd = A.s < 0 ? p.hL : p.hR;
+      keepW(sd + 'Shoulder'); fk(sd + 'Shoulder'); fk(sd + 'Arm'); ra.copy(R.P[sd + 'Arm']);
+      // 手的落點：姿勢裡是「相對肩膀」的位移，照她的臂長縮放
+      rc.set(hnd[0], hnd[1], hnd[2]).multiplyScalar(R.reach / 0.48).applyQuaternion(qTw); dirM(rc).multiplyScalar(1 / R.S).add(ra);
+      if (sit > 0.01) rc.lerp(toM(rf.set(o.dRail - 0.02, 0.83, A.s * 0.25)), sit);
+      rp.set(A.s * 0.5, -0.35, 1).applyQuaternion(qTw); dirM(rp);
+      ik(ra, rc, R.uarm, R.farm, rp, rb); rp.copy(e).negate();                    // 手肘往後，前臂往前彎
+      delta(D0, sd + 'Shoulder');
+      aim(sd + 'Arm', sd + 'ForeArm', D0, rdir.subVectors(rb, ra).normalize(), rp, D1);
+      aim(sd + 'ForeArm', sd + 'Hand', D1, rdir.subVectors(rc, rb).normalize(), null, D2);
+    }
+  }
   const st = { brake: 0, stand: 0, look: 0, sit: 0, sitE: 0, pushW: 0, pushing: false, phase: 0, left: 0, drive: 0, wave: 0, nextWave: 5, spin: 0, height: 1.5, flap: 0 };
   const chest = V(0, 1.1, 0);
 
@@ -171,6 +257,7 @@ export function makeSkater() {
     // ── 骨盆、上身、頭 ──
     body.updateMatrix(); inv.copy(body.matrix).invert();
     const toBody = v => v.applyMatrix4(inv);                                     // root 座標 → 身體座標（踩地的腳、坐著的位置不跟著側傾）
+    if (rig) p.hip[1] += LIFT * (1 - sit);
     pelvis.position.set(p.hip[0], p.hip[1], p.hip[2]); pelvis.rotation.set(0, p.yaw, p.roll, 'YXZ');
     torso.rotation.set(-p.bend, p.twist, p.roll, 'YXZ'); head.rotation.set(p.hPitch + p.bend * 0.15, p.hYaw, 0, 'YXZ');
     pelvis.updateMatrix(); torso.updateMatrix(); m4.multiplyMatrices(pelvis.matrix, torso.matrix);
@@ -199,7 +286,8 @@ export function makeSkater() {
       e.lerpVectors(a, b, 0.72); setLimb(A.sleeve, a, e); setLimb(A.up, a, b); A.elbow.position.copy(b); setLimb(A.lo, b, c); A.hand.position.copy(c);
     }
     st.height = 0.5 + p.hip[1] * (1 - 0.35 * o.tuck);
+    if (rig) poseRig(p, o, g, sit);
   }
   update(0, 0, { speed: 0, spin: 0, yaw: 0, pitch: 0, lean: 0, carve: 0, tuck: 0, braking: false, stopped: false, look: false, sit: 0, dRail: 3 });
-  return { root, board, body, update, st, chest, startPush, mat };
+  return { root, board, body, update, st, chest, startPush, mat, attachModel, get rig() { return rig; }, R };
 }

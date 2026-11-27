@@ -9,6 +9,7 @@ import { U, P, SEA, GRADE, RAIL, TERRAIN_GLSL, roadC, roadC1, roadC2, roadE, roa
 import { createSea, makeSeaGrid } from './lib/sea3d.js';
 import { makeTerrain, makeRail, makeRoadside, makeTrees, makeGrass } from './terrain.js';
 import { makeSkater } from './skater.js';
+import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import { makeSky, makeCloudPass } from './sky.js';
 import { makeLandscape } from './coast.js';
 import { makeParticles, CORRIDOR, SIDE } from './particles.js';
@@ -95,6 +96,9 @@ const sea = createSea({
 sea.uniforms.uSunDir.value = U.uSun.value; sea.uniforms.uFogCol.value = U.uFogCol.value; sea.uniforms.uFogSun.value = U.uFogSun.value;   // 同一顆太陽、同一團霧
 sea.mesh.position.y = -SEA; scene.add(sea.mesh);
 const skater = makeSkater(); scene.add(skater.root);
+// 真模型：載到了就換上去；載不到或 ?skater=box 就用積木人
+let skaterReady = q.get('skater') === 'box';
+if (!skaterReady) new GLTFLoader().load('models/skater_girl.glb', g => { try { skater.attachModel(g.scene); } catch (e) { console.warn('skater model failed', e); } skaterReady = true; }, undefined, e => { console.warn('skater model not loaded', e); skaterReady = true; });
 const motes = makeParticles(SMALL ? 420 : 900), leaves = makeParticles(SMALL ? 120 : 260, true); scene.add(motes, leaves);
 const sunLight = new THREE.DirectionalLight('#fff', 1), hemi = new THREE.HemisphereLight('#fff', '#fff', 1);
 scene.add(sunLight, sunLight.target, hemi);
@@ -281,7 +285,7 @@ renderer.setAnimationLoop(now => {
   const t0 = performance.now();
   tick(step); render();
   stat.frameMs += (performance.now() - t0 - stat.frameMs) * 0.05;   // CPU 端送出一格的時間（GPU 時間用 theme.bench()）
-  if (!window.__ready && ++clock.frames > 1) window.__ready = true;
+  if (!window.__ready && skaterReady && ++clock.frames > 1) window.__ready = true;
 });
 
 // ── 測試介面（themes/README.md）──
@@ -290,6 +294,7 @@ window.theme = {
   STATES: states.STATES, PARAMS: states.PARAMS, CONFIG: states.CONFIG,
   applyState: states.applyState, setSessions: states.setSessions, requestState: states.applyState,
   get frameMs() { return stat.frameMs; },
+  get ready() { return skaterReady; },
   strike() { sim.flash = 1; },
   push(n = 3) { skater.startPush(n); },
   // 手動推進（截圖、隱藏視窗用）：step(dt, n)；snap＝數值直接到位（速度、坐下也是）
