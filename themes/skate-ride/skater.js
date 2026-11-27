@@ -141,9 +141,10 @@ export function makeSkater() {
     for (const sd of ['Left', 'Right']) {
       const H = bindP[sd + 'Hand'], M1 = bindP[sd + 'HandMiddle1'], I1 = bindP[sd + 'HandIndex1'], P1b = bindP[sd + 'HandPinky1']; if (!H || !M1 || !I1 || !P1b) continue;
       const nrm = V().subVectors(I1, P1b).cross(V().subVectors(M1, H)).normalize(); if (nrm.z < 0) nrm.negate();   // 掌心朝前（A-pose 的手掌面向正面）
+      (R.palm || (R.palm = {}))[sd] = nrm.clone(); (R.hdir || (R.hdir = {}))[sd] = V().subVectors(M1, H).normalize();
       ['Index', 'Middle', 'Ring', 'Pinky', 'Thumb'].forEach((f, fi) => { for (let j = 1; j <= 3; j++) {
         const n = sd + 'Hand' + f + j, b = bones[n], c = bindP[sd + 'Hand' + f + (j + 1)]; if (!b || !c) continue;
-        const dir = V().subVectors(c, bindP[n]).normalize(), ax = V().crossVectors(dir, nrm).normalize(), ang = (f === 'Thumb' ? 0.25 : 0.45 + 0.09 * fi) * (j === 1 ? 0.8 : 1);
+        const dir = V().subVectors(c, bindP[n]).normalize(), ax = V().crossVectors(dir, nrm).normalize(), ang = (f === 'Thumb' ? 0.15 : 0.27 + 0.04 * fi) * (j === 1 ? 0.75 : 1);
         const Wb = bindQ[n], dq = Wb.clone().invert().multiply(Qn().setFromAxisAngle(ax, ang)).multiply(Wb); b.quaternion.multiply(dq); } });
     }
     R.S = height / top; R.bones = bones; R.bindQ = bindQ; R.bindP = bindP; R.bindL = {}; for (const n in bones) R.bindL[n] = bones[n].quaternion.clone();
@@ -461,6 +462,37 @@ export function makeSkater() {
       if (Math.abs(s.w) < 0.99999) for (const n of ['Arm', 'ForeArm', 'Hand']) setW(sd + n, qA.copy(R.W[sd + n]).premultiply(s));
     }
   }
+
+  // ── 手腕與手掌：放鬆的自然下垂（在所有動作層與碰撞之後，每個狀態都套）──
+  // 不沿用動作片段的手腕扭轉（擺錘與碰撞只轉了上臂的方向，手掌會歪成往裡勾）。手掌的朝向每格重新決定：
+  //   手指順著前臂、略往身體外側與後方帶（＝手腕只彎一點點，而且永遠是往外，不往身體勾）；掌心朝大腿（朝身體中軸），拇指自然就在前面；
+  //   前臂的扭轉跟著掌心轉六成。手掌自己再多一顆小彈簧（比前臂慢半拍，會往外甩一下），偏離前臂最多 18°。
+  const hS = { Left: { d: V(), v: V(), init: false }, Right: { d: V(), v: V(), init: false } }, hF = V(), hP = V(), hD = V(), hN = V(), hQ = Qn(), hQ2 = Qn();
+  function handRelax(dt) {
+    if (!R.palm) return;
+    const h = Math.min(dt, 0.05);
+    for (const sd of ['Left', 'Right']) {
+      if (!R.palm[sd]) continue;
+      for (const n of ['Shoulder', 'Arm', 'ForeArm', 'Hand']) fk(sd + n);
+      const el = R.P[sd + 'ForeArm'], wr = R.P[sd + 'Hand'], s = hS[sd];
+      hF.subVectors(wr, el).normalize();
+      // 掌心要朝的方向：從手腕指向身體中軸（同高度），取跟前臂垂直的部分
+      hP.set(R.P.Hips.x - wr.x, 0, R.P.Hips.z - wr.z); hP.addScaledVector(hF, -hP.dot(hF)); if (hP.lengthSq() < 1e-6) hP.set(sd === 'Left' ? -1 : 1, 0, 0); hP.normalize();
+      // 手指的方向：前臂方向往外（離開身體）偏 8°、往後偏 3°
+      hD.copy(hF).addScaledVector(hP, -0.14).addScaledVector(rf.set(0, 0, -1), 0.05).normalize();
+      if (!s.init) { s.d.copy(hD); s.v.set(0, 0, 0); s.init = true; }
+      s.v.addScaledVector(rf.subVectors(hD, s.d), 8 * 8 * h).multiplyScalar(Math.exp(-2 * 0.4 * 8 * h)); s.d.addScaledVector(s.v, h).normalize();
+      const cs = s.d.dot(hF); if (cs < 0.951) { rf.copy(s.d).addScaledVector(hF, -cs).normalize(); s.d.copy(hF).multiplyScalar(0.951).addScaledVector(rf, 0.309); }   // 最多 18°
+      // 前臂：方向不動，繞自己的軸把掌心轉過去六成
+      delta(D0, sd + 'ForeArm'); hN.copy(R.palm[sd]).applyQuaternion(D0); hN.addScaledVector(hF, -hN.dot(hF));
+      if (hN.lengthSq() > 1e-6) { hQ.setFromUnitVectors(hN.normalize(), hP); setW(sd + 'ForeArm', qA.copy(R.W[sd + 'ForeArm']).premultiply(hQ2.identity().slerp(hQ, 0.6))); }
+      // 手掌：整個重新對——綁定姿勢的（手指方向, 掌心）→（s.d, 朝身體）
+      hQ.setFromUnitVectors(R.hdir[sd], s.d); hN.copy(R.palm[sd]).applyQuaternion(hQ); hN.addScaledVector(s.d, -hN.dot(s.d)).normalize();
+      rf.copy(hP).addScaledVector(s.d, -hP.dot(s.d)).normalize();
+      hQ2.setFromUnitVectors(hN, rf);
+      setW(sd + 'Hand', qA.copy(R.bindQ[sd + 'Hand']).premultiply(hQ).premultiply(hQ2));
+    }
+  }
   // [姿勢欄位, 彈簧頻率 ω（越小越慢）, 阻尼比（<1 會過衝）]
   const SPR = [['hip', 16, 0.9], ['yaw', 13, 0.85], ['bend', 9.5, 0.7], ['twist', 8.5, 0.62], ['roll', 9, 0.7], ['hYaw', 7, 0.75], ['hPitch', 7, 0.8], ['hL', 6.2, 0.5], ['hR', 5.6, 0.5]], spr = {};
   const pony = { x: V(), v: V() }, pq = Qn(), pv = V();
@@ -612,7 +644,7 @@ export function makeSkater() {
     if (rig) poseRig(p, o, g, sit);
     if (useSk) { const wS = (1 - o.tuck) * (1 - st.brake) * (1 - st.stand) * (1 - sit); if (wS > 0.002) skateLayer(dt, t, o, smooth(wS)); else { skS.init = false; for (const n in skS.arm) skS.arm[n].init = false; } }
     if (useClips) seqUpdate(dt, t, o);
-    if (rig) armCollide(dt);
+    if (rig) { armCollide(dt); handRelax(dt); }
     if (rig && R.ponyU) {
       const sp = Math.min(1, o.speed / 14), wd = o.wind || 0.5, h = Math.min(dt, 0.05);
       // root 座標的目標位移（公尺）：風把頭髮往板尾（+Z）拖、往上飄一點；側向加速度把它甩向彎外
