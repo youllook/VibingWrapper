@@ -7,16 +7,16 @@ import { U } from './common.js';
 
 export const CORRIDOR = 34, SIDE = 22;
 
-export function makeParticles(count) {
+export function makeParticles(count, leaves = false) {
   const g = new THREE.InstancedBufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-0.5, -0.5, 0, 0.5, -0.5, 0, -0.5, 0.5, 0, 0.5, 0.5, 0]), 3));
   g.setIndex([0, 1, 2, 1, 3, 2]);
-  let x = 4242; const rnd = () => ((x = (x * 1664525 + 1013904223) >>> 0) / 4294967296);
+  let x = leaves ? 977 : 4242; const rnd = () => ((x = (x * 1664525 + 1013904223) >>> 0) / 4294967296);
   const s = new Float32Array(count * 4), r = new Float32Array(count * 4);
   for (let i = 0; i < count; i++) {
-    const big = rnd() < 0.2;   // 花瓣／葉子
-    s.set([rnd() * SIDE, 0.1 + Math.pow(rnd(), 1.5) * 4.6, rnd() * CORRIDOR, big ? 0.028 + rnd() * 0.03 : 0.008 + rnd() * 0.013], i * 4);
-    r.set([rnd(), big ? 1 + Math.floor(rnd() * 3) : 0, i / count, rnd()], i * 4);
+    const big = leaves || rnd() < 0.2;   // 花瓣／葉子
+    s.set([rnd() * SIDE, 0.1 + Math.pow(rnd(), 1.5) * 4.6, rnd() * CORRIDOR, leaves ? 0.045 + rnd() * 0.05 : big ? 0.028 + rnd() * 0.03 : 0.008 + rnd() * 0.013], i * 4);
+    r.set([rnd(), leaves ? 3 + Math.floor(rnd() * 2) : big ? 1 + Math.floor(rnd() * 3) : 0, i / count, rnd()], i * 4);
   }
   g.setAttribute('iS', new THREE.InstancedBufferAttribute(s, 4)); g.setAttribute('iR', new THREE.InstancedBufferAttribute(r, 4));
   g.instanceCount = count;
@@ -25,7 +25,7 @@ export function makeParticles(count) {
     uniforms: Object.assign({
       uTravel: { value: new THREE.Vector2() }, uDrift: { value: new THREE.Vector2() }, uTimeP: { value: new THREE.Vector2() },   // (這一格, 上一格)
       uPrevVP: { value: new THREE.Matrix4() }, uCam: { value: new THREE.Vector3() }, uYaw: { value: new THREE.Vector2(1, 0) }, uSlope: { value: 0 },
-      uActive: { value: 0.6 }, uStreak: { value: 1 }, uAspect: { value: 1.78 }, uPx: { value: 1 / 800 }, uSpray: { value: 0 },
+      uActive: { value: 0.6 }, uStreak: { value: 1 }, uAspect: { value: 1.78 }, uPx: { value: 1 / 800 },
     }, U),
     vertexShader: /* glsl */`
       attribute vec4 iS, iR;
@@ -76,7 +76,7 @@ export function makeParticles(count) {
         vec3 tint = vec3(0.95,0.97,1.0); float a = soft*vA*0.8;
         if (vKind > 0.5) {
           soft = smoothstep(1., 0.8, r);                                          // 花瓣／葉子：實心的小片
-          tint = vKind < 1.5 ? vec3(1.0,0.80,0.84) : (vKind < 2.5 ? vec3(0.98,0.97,0.90) : vec3(0.42,0.70,0.22));
+          tint = vKind < 1.5 ? vec3(1.0,0.80,0.84) : (vKind < 2.5 ? vec3(0.98,0.97,0.90) : (vKind < 3.5 ? vec3(0.30,0.52,0.14) : vec3(0.62,0.55,0.18)));
           tint *= 0.78 + 0.22*vSpin; a = soft*vA*0.95;
         }
         vec3 col = tint*(uAmbCol*0.7 + uSunCol*(0.30 + 1.2*back*(vKind > 0.5 ? 0.3 : 1.)));

@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { U, P, SEA, GRADE, RAIL, TERRAIN_GLSL, roadC, roadC1, roadC2, roadE, roadE1, roadY, makeNoise } from './common.js';
 import { createSea, makeSeaGrid } from './lib/sea3d.js';
-import { makeTerrain, makeRail, makeRoadside, makeTrees } from './terrain.js';
+import { makeTerrain, makeRail, makeRoadside, makeTrees, makeGrass } from './terrain.js';
 import { makeSkater } from './skater.js';
 import { makeSky, makeCloudPass } from './sky.js';
 import { makeLandscape } from './coast.js';
@@ -20,7 +20,7 @@ const RES = q.get('full') ? 1 : 0.75;           // 場景渲染比例；雲再�
 const CLOUD_RES = 0.5, CLOUD_EVERY = +(q.get('cloudEvery') || 2);   // 雲每 2 格重算一次
 const SMALL = innerWidth * innerHeight < 1.0e6;
 // 追焦鏡頭（滑板手的朝向座標）：後方略高、偏海側；看向前方下坡
-const CAM = { fov: 50, pos: [0.8, 1.6, 5.5], look: [1.4, 0.55, -12], near: 0.3, far: 9000 };
+const CAM = { fov: 50, pos: [0.8, 1.95, 5.6], look: [1.4, -0.35, -12], near: 0.3, far: 9000 };
 if (q.get('cam')) CAM.pos = q.get('cam').split(',').map(Number);      // 除錯：?cam=x,y,z、?look=x,y,z
 if (q.get('look')) CAM.look = q.get('look').split(',').map(Number);
 const LOOP = { period: 140, k: 6 };             // 遠景閉環：x = k·1.2(1−cos a)、z = k·12 sin a
@@ -66,7 +66,7 @@ const land = makeLandscape(noise); scene.add(land);          // 遠景全部掛�
 const terrain = makeTerrain(); scene.add(terrain);
 const rail = makeRail(); scene.add(rail);
 const side = makeRoadside(); scene.add(side.posts, ...side.poles, side.wires, side.mirrors, side.signs, side.stops);
-const trees = makeTrees(SMALL); scene.add(trees);
+const trees = makeTrees(SMALL), grass = makeGrass(SMALL); scene.add(trees, grass);
 // 海面：sea3d 範本（外觀公式不動）。水色掛點＝岸邊淺灘的藍綠；泡沫掛點＝貼著崖腳的碎浪＋白頭浪。水深用跟地形同一個 landY() 算
 const seaU = { uD: U.uD, uXA: U.uXA, uEd: U.uEd, uNoise: U.uNoise, uTime: U.uTime, uWhite: { value: 0 }, uShallow: { value: new THREE.Vector3() } };
 const sea = createSea({
@@ -84,8 +84,8 @@ const sea = createSea({
   foamGLSL: /* glsl */`
     float extraFoam(vec3 w, float crest){
       vec2 gp = vec2(w.x + uXA, uD - w.z);
-      float n = texture2D(uNoise, gp/14. + vec2(0., uTime*0.02)).r, n2 = texture2D(uNoise, gp/3.5).b;
-      float surge = sin(uTime*0.7 + gp.y*0.05 + n*6.)*0.5 + 0.5;
+      float n = texture2D(uNoise, gp/16. + vec2(0., uTime*0.02)).r, n2 = texture2D(uNoise, gp/4.).b;
+      float surge = sin(uTime*0.7 + gp.y*KP*8. + n*6.)*0.5 + 0.5;
       float line = smoothstep(2.4 + 2.6*surge, 0.2, gDep)*(0.55 + 0.45*n2);       // 崖腳一圈白
       float lace = smoothstep(10., 2., gDep)*smoothstep(0.52, 0.72, n*0.6 + n2*0.45 + surge*0.14)*0.75;   // 再往外的碎白
       float cap = uWhite*smoothstep(0.16, 0.30, crest + (n2 - .5)*0.12);          // 白頭浪
@@ -95,14 +95,14 @@ const sea = createSea({
 sea.uniforms.uSunDir.value = U.uSun.value; sea.uniforms.uFogCol.value = U.uFogCol.value; sea.uniforms.uFogSun.value = U.uFogSun.value;   // 同一顆太陽、同一團霧
 sea.mesh.position.y = -SEA; scene.add(sea.mesh);
 const skater = makeSkater(); scene.add(skater.root);
-const motes = makeParticles(SMALL ? 420 : 900); scene.add(motes);
+const motes = makeParticles(SMALL ? 420 : 900), leaves = makeParticles(SMALL ? 120 : 260, true); scene.add(motes, leaves);
 const sunLight = new THREE.DirectionalLight('#fff', 1), hemi = new THREE.HemisphereLight('#fff', '#fff', 1);
 scene.add(sunLight, sunLight.target, hemi);
 const clouds = makeCloudPass(noise), post = makeComposite();
 const states = createStates(q);
 
 // ── 模擬狀態 ──
-const sim = { distance: 180, t: 0, v: states.cur.speed, loopT: 0, travel: 0, drift: 0, cloudX: 0, cloudZ: 0, mistX: 0, w: states.cur.w, frame: 0, flash: 0, nextStrike: 6,
+const sim = { distance: +(q.get('d') || 180), t: 0, v: states.cur.speed, loopT: 0, travel: 0, drift: 0, cloudX: 0, cloudZ: 0, mistX: 0, w: states.cur.w, frame: 0, flash: 0, nextStrike: 6,
   carvePh: 0, camYaw: null, pushTimer: 4.5, seed: 12345, lean: 0, aSk: LANE, heading: 0 };
 const prevVP = new THREE.Matrix4(), tmp = new THREE.Vector3(), c0 = new THREE.Vector3(), grey = new THREE.Vector3(), subject = new THREE.Vector3(), bodyCol = new THREE.Vector3(), look = new THREE.Vector3(), chestW = new THREE.Vector3();
 const lum = v => v.x * 0.2126 + v.y * 0.7152 + v.z * 0.0722;
@@ -160,13 +160,13 @@ function tick(dt) {
   U.uAmbCol.value.copy(pal.amb).multiplyScalar(pal.ambI * (1 + 0.3 * c.cover) * (1 - 0.4 * c.dark));
   grey.setScalar(lum(U.uAmbCol.value)); U.uAmbCol.value.lerp(grey, c.dark * 0.5);
   const fogL = lum(pal.fog);
-  U.uFogCol.value.copy(pal.fog).lerp(tmp.set(0.36, 0.40, 0.46).multiplyScalar(fogL * 1.3), c.dark * 0.85).multiplyScalar(1 - 0.25 * c.dark);
+  U.uFogCol.value.copy(pal.fog).lerp(tmp.set(0.36, 0.40, 0.46).multiplyScalar(fogL * 1.3), c.dark * 0.85).multiplyScalar(1 - 0.5 * c.dark);
   U.uFogSun.value.copy(pal.fogSun).multiplyScalar(0.6 + 0.4 * Math.min(1.2, c.sun)).lerp(U.uFogCol.value, c.dark * 0.8);
-  U.uFogDen.value = 0.00016 + 0.0009 * c.mist + 0.0005 * c.dark;
+  U.uFogDen.value = 0.00016 + 0.0009 * c.mist + 0.00025 * c.dark;
   U.uMist.value = c.mist;
   const su = sky.material.uniforms;
-  su.uSkyTop.value.copy(pal.top).lerp(tmp.set(0.2, 0.23, 0.28).multiplyScalar(lum(pal.top) * 3), c.dark * 0.8);
-  su.uSkyHor.value.copy(pal.hor).lerp(U.uFogCol.value, c.dark * 0.8 + 0.1);
+  su.uSkyTop.value.copy(pal.top).lerp(tmp.set(0.2, 0.23, 0.28).multiplyScalar(lum(pal.top) * 2), c.dark * 0.85);
+  su.uSkyHor.value.copy(pal.hor).lerp(U.uFogCol.value, 0.1).lerp(tmp.set(0.86, 0.80, 0.62).multiplyScalar(lum(pal.hor) * 1.25), c.dark * 0.9);   // 暴風：雲底下留一道亮的天際
   su.uSunVis.value = 1 - c.dark; su.uStars.value = pal.stars * (1 - c.cover);
   // 海面吃同一組：反射的天空、太陽、霧。水色偏飽和的藍（動畫感），淺灘藍綠；暴風時偏灰綠
   const eu = sea.uniforms, light = THREE.MathUtils.clamp(0.25 + 0.75 * lum(U.uAmbCol.value) / 0.62, 0.12, 1.15);
@@ -228,13 +228,13 @@ function tick(dt) {
   pu.uExposure.value = c.exposure * (TOD === 'night' ? 1.5 : 1); pu.uSat.value = c.sat;
 
   // 5) 粒子：走廊深度用滑過的距離推進，風再加一點（從海往山吹）；上一格的值留著拉殘影
-  const dTravel = (v + c.wind * 1.5) * dt, dDrift = -c.wind * 2.6 * dt;
-  sim.travel = (sim.travel + dTravel) % CORRIDOR; sim.drift = (((sim.drift + dDrift) % SIDE) + SIDE) % SIDE;
+  const dTravel = (v + c.wind * 1.5) * dt, dDrift0 = -c.wind * 2.6 * dt;
+  sim.travel = (sim.travel + dTravel) % CORRIDOR; sim.drift = (((sim.drift + dDrift0) % SIDE) + SIDE) % SIDE; sim.drift2 = ((((sim.drift2 || 0) + dDrift0 * 3.2) % SIDE) + SIDE) % SIDE;
   if (firstFrame) prevVP.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);   // 沒有歷史：這一格不拉殘影
-  { const m = motes.material.uniforms;
-    m.uTravel.value.set(sim.travel, sim.travel - dTravel); m.uDrift.value.set(sim.drift, sim.drift - dDrift); m.uTimeP.value.set(sim.t % 3600, sim.t % 3600 - dt);
+  for (const pt of [motes, leaves]) { const m = pt.material.uniforms, lf = pt === leaves, dDrift = (lf ? 3.2 : 1) * dDrift0;
+    m.uTravel.value.set(sim.travel, sim.travel - dTravel); m.uDrift.value.set(lf ? sim.drift2 : sim.drift, (lf ? sim.drift2 : sim.drift) - dDrift); m.uTimeP.value.set(sim.t % 3600, sim.t % 3600 - dt);
     m.uCam.value.copy(cam.position); m.uYaw.value.set(Math.cos(sim.camYaw), Math.sin(sim.camYaw)); m.uSlope.value = GRADE * 0.8;
-    m.uAspect.value = asp; m.uPx.value = 2 / rt.height; m.uPrevVP.value.copy(prevVP); m.uActive.value = c.part; m.uStreak.value = c.streak; }
+    m.uAspect.value = asp; m.uPx.value = 2 / rt.height; m.uPrevVP.value.copy(prevVP); m.uActive.value = lf ? THREE.MathUtils.clamp((c.wind - 0.75) / 0.8, 0, 1) : c.part; m.uStreak.value = lf ? 1.4 : c.streak; pt.visible = m.uActive.value > 0.004; }
 
   // 6) 雲與海霧：風推雜訊；雲影用同一個位移。海霧釘在海水座標，從海平面往上漫
   sim.cloudX = (sim.cloudX - (5 + 16 * c.wind) * dt) % 889200; sim.cloudZ = (sim.cloudZ - (2 + 4 * c.wind + v * 0.25) * dt) % 889200;

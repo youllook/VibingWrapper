@@ -6,14 +6,15 @@ import { U, LIGHT_GLSL, SEA } from './common.js';
 
 const RIDGE_MAT = () => new THREE.ShaderMaterial({
   uniforms: Object.assign({}, U),
-  vertexShader: /* glsl */`varying vec3 vW, vN; varying float vY;
-    void main(){ vec4 w = modelMatrix*vec4(position,1.); vW = w.xyz; vY = position.y; vN = normalize(mat3(modelMatrix)*normal); gl_Position = projectionMatrix*viewMatrix*w; }`,
+  vertexShader: /* glsl */`varying vec3 vW, vN, vP; varying float vY;
+    void main(){ vec4 w = modelMatrix*vec4(position,1.); vW = w.xyz; vY = position.y; vP = position; vN = normalize(mat3(modelMatrix)*normal); gl_Position = projectionMatrix*viewMatrix*w; }`,
   fragmentShader: /* glsl */`
     ${LIGHT_GLSL}
-    varying vec3 vW, vN; varying float vY;
+    varying vec3 vW, vN, vP; varying float vY;
     void main(){
       vec3 n = normalize(vN);
-      float tx = texture2D(uNoise, vW.xz/90.).r, tx2 = texture2D(uNoise, vec2(vW.x+vW.z, vW.y*2.)/60.).b, tx3 = texture2D(uNoise, vW.xz/420.).a;
+      // 紋理用島自己的座標（整組遠景在走閉環，用場景座標會在島上滑）
+      float tx = texture2D(uNoise, vP.xz/90.).r, tx2 = texture2D(uNoise, vec2(vP.x+vP.z, vP.y*2.)/60.).b, tx3 = texture2D(uNoise, vP.xz/420.).a;
       vec3 rock = mix(vec3(0.17,0.15,0.135), vec3(0.34,0.31,0.26), tx)*(0.8 + 0.4*tx2);
       vec3 wood = mix(vec3(0.02,0.075,0.036), vec3(0.085,0.19,0.04), smoothstep(0.3, 0.7, tx*0.6 + tx3*0.4));
       float green = smoothstep(0.50, 0.74, n.y + (tx-.5)*0.3)*smoothstep(3., 14., vY);          // 平一點的地方都長樹，陡的露岩

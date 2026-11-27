@@ -1,6 +1,7 @@
 // 鎖住騎士的 dolly zoom ＋輕魚眼（食譜 3：scroll-fisheye-dolly-zoom）。
 // 桌布沒有滾輪：w（0–1）由 Claude 狀態給，外面用秒級的緩動送進來。
 // 每格都從「正常鏡頭」重建，不累積誤差。
+// 滑板下坡版跟破浪的差別：近物遮罩縮到 9 公尺、改成硬切；雲的放大改成只跟同類（天空／地物）的鄰居平均。
 import * as THREE from 'three';
 
 const v = new THREE.Vector3();
@@ -42,9 +43,16 @@ export function makeComposite() {
         vec2 uv = uCenter + d*(1. + uCurve*r2)/(1. + uCurve);
         vec3 col = texture2D(uScene, uv).rgb;
         vec2 px = uCloudPx*1.3;
-        vec4 cl = 0.2*(texture2D(uCloud, uv) + texture2D(uCloud, uv + px) + texture2D(uCloud, uv - px) + texture2D(uCloud, uv + vec2(px.x,-px.y)) + texture2D(uCloud, uv + vec2(-px.x,px.y)));
-        cl = cl*0.5 + 0.125*(texture2D(uCloud, uv + vec2(px.x*2.,0.)) + texture2D(uCloud, uv - vec2(px.x*2.,0.)) + texture2D(uCloud, uv + vec2(0.,px.y*2.)) + texture2D(uCloud, uv - vec2(0.,px.y*2.)));   // 抹掉雲的抖動顆粒
-        float zN = texture2D(uDepth, uv).r*2.-1.;
+        // 雲是低解析度算的：放大時只跟「同一類」（都是天空／都是地物）的鄰居平均，山稜與樹的輪廓才不會鑲一圈沒有雲的亮邊
+        float dC = texture2D(uDepth, uv).r, skyC = step(0.99999, dC);
+        vec4 cl = texture2D(uCloud, uv)*0.2; float wS = 0.2;
+        for (int i = 0; i < 8; i++) {
+          vec2 o = i < 4 ? px*vec2(i < 2 ? 1. : -1., mod(float(i), 2.) < .5 ? 1. : -1.) : px*2.*(i < 6 ? vec2(i == 4 ? 1. : -1., 0.) : vec2(0., i == 6 ? 1. : -1.));
+          float w = (i < 4 ? 0.2 : 0.125)*(abs(step(0.99999, texture2D(uDepth, uv + o).r) - skyC) < .5 ? 1. : 0.02);
+          cl += texture2D(uCloud, uv + o)*w; wS += w;
+        }
+        cl /= wS;
+        float zN = dC*2.-1.;
         float lin = 2.*uNearFar.x*uNearFar.y/(uNearFar.y + uNearFar.x - zN*(uNearFar.y - uNearFar.x));
         float far = step(uNearMask, lin);          // 近物（騎士、近草）不吃低解析度的雲霧，邊緣才乾淨
         col = col*mix(1., cl.a, far) + cl.rgb*far;

@@ -54,7 +54,7 @@ export function makeCloudPass(noise) {
         vec4 n = texture(uNoise3, vec3(w.x, p.y*1.25, w.y)/1300.);
         float shape = (cov*0.58 + n.r*0.42)*prof;
         float th = mix(0.74, 0.30, uCover);
-        float d = smoothstep(th, th + 0.13, shape);
+        float d = smoothstep(th, th + 0.10, shape);
         float det = texture(uNoise3, vec3(w.x, p.y, w.y)/330. + .5).g;
         return clamp(d - (1.-det)*0.42*(1.-d*0.7), 0., 1.);
       }
@@ -98,11 +98,11 @@ export function makeCloudPass(noise) {
         // 雲
         float tg = tGeo < uNearMask ? 1e9 : tGeo;                                 // uNearMask＝15 公尺                                  // 近物不擋雲（合成時再用全解析深度蓋掉）
         if (rd.y > 0.004 && T > 0.02) {
-          float t0 = (BASE - ro.y)/rd.y, t1 = min(min((TOP - ro.y)/rd.y, tg), 16000.);
+          float t0 = (BASE - ro.y)/rd.y, t1 = min(min((TOP - ro.y)/rd.y, tg), mix(16000., 9000., uDark));
           if (t1 > t0) {
             const int N = 26; float st = (t1 - t0)/float(N), t = t0 + st*jit;
             float phase = 0.55 + 2.4*pow(sd, 9.) + 0.5*pow(sd, 2.);
-            vec3 sunC = uSunCol*phase*(1.-uDark*0.55), ambTop = (uAmbCol*0.95 + uSkyHor*0.35)*(1.-uDark*0.55), ambBot = ambTop*mix(0.36, 0.15, uDark);
+            vec3 sunC = uSunCol*phase*(1.-uDark*0.55), ambTop = (uAmbCol*0.95 + uSkyHor*0.35)*(1.-uDark*0.72), ambBot = ambTop*mix(0.42, 0.10, uDark);
             ambTop += uFlash*vec3(0.9,0.95,1.2)*2.2; ambBot += uFlash*vec3(0.9,0.95,1.2)*3.;
             for (int i = 0; i < N; i++) {
               vec3 p = ro + rd*t; float d = cloudD(p);

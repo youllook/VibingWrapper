@@ -42,7 +42,7 @@ export function makeTerrain() {
       uniform float uShadow, uWet; uniform vec4 uSk; uniform vec2 uSkDir;
       varying vec3 vW, vN; varying float vA;
       float seg(vec2 p, vec2 a, vec2 b){ vec2 pa=p-a, ba=b-a; return length(pa - ba*clamp(dot(pa,ba)/max(dot(ba,ba),1e-5),0.,1.)); }
-      float canopy(vec2 p){ return texture2D(uNoise, p/46.).a*0.65 + texture2D(uNoise, p/13.).r*0.35; }
+      float canopy(vec2 p){ return texture2D(uNoise, p/48.).a*0.65 + texture2D(uNoise, p/12.).r*0.35; }
       void main(){
         float a = vA, b = -a, z = vW.z, s = uD - z;
         vec2 gp = vec2(a, s);
@@ -99,8 +99,8 @@ export function makeTerrain() {
           vec2 cp = vec2(a + drop*0.8, s); fine = texture2D(uNoise, cp/4.).b; mid = texture2D(uNoise, cp/16.).a;
           vec3 grass = mix(vec3(0.045,0.12,0.022), vec3(0.11,0.195,0.038), fine);
           float strata = texture2D(uNoise, vec2(s/60., vW.y/5.)).a;
-          vec3 rock = mix(vec3(0.17,0.15,0.135), vec3(0.34,0.31,0.26), smoothstep(0.3,0.7,strata))*(0.8 + 0.4*fine);
-          float rk = smoothstep(1.5, 5., drop + (mid-.5)*4.)*smoothstep(0.92, 0.72, n.y + (fine-.5)*0.2);
+          vec3 rock = mix(vec3(0.13,0.105,0.085), vec3(0.31,0.25,0.17), smoothstep(0.3,0.7,strata))*(0.8 + 0.4*fine);
+          float rk = smoothstep(2.5, 7., drop + (mid-.5)*6.)*smoothstep(0.90, 0.66, n.y + (mid-.5)*0.3);
           rk = max(rk, smoothstep(SEA - 7., SEA - 3., drop));
           alb = mix(grass, rock, rk);
           alb *= mix(1., 0.45, smoothstep(-SEA + 2.6, -SEA + 0.6, vW.y));
@@ -147,7 +147,7 @@ export function makeRail() {
       varying vec3 vW; varying float vS;
       void main(){
         vec3 V = normalize(cameraPosition - vW), n = normalize(cross(dFdx(vW), dFdy(vW))); if (dot(n, V) < 0.) n = -n;
-        float rust = texture2D(uNoise, vec2(vS/9., vW.y*2.)).a;
+        float rust = texture2D(uNoise, vec2(vS/8., vW.y*2.)).a;
         vec3 alb = mix(vec3(0.66,0.67,0.67), vec3(0.42,0.28,0.17), smoothstep(0.62, 0.8, rust)*0.6);
         alb *= 1. - 0.25*smoothstep(0.06, 0.02, abs(fract(vS/4. + .5) - .5)*4.);                  // 接縫（對著柱子）
         gl_FragColor = vec4(applyFog(celLit(alb, n, vW, 1.), vW), 1.);
@@ -280,7 +280,7 @@ export function makeRoadside() {
     cyl(0.2, 0.24, 0.08, -1.3, 0.04, 0.25, '#77797b', 10),
   ]);
   // 小站面向路（+a 方向）：在路的座標系裡，自己的 +Z 轉到 +X
-  out.stops = pool(stop, [150, 610].map(S => ({ S, a: -(WALL - 0.36), rot: Math.PI / 2 })), { tail: 60, glow: 1 });
+  out.stops = pool(stop, [236, 700].map(S => ({ S, a: -(WALL - 0.36), rot: Math.PI / 2 })), { tail: 60, glow: 1 });
   return out;
 }
 
@@ -314,23 +314,23 @@ export function makeTrees(small) {
       ${TERRAIN_GLSL}
       ${POOL_VERT}
       attribute vec4 color;
-      varying vec3 vW, vN; varying vec3 vT; varying float vLeaf;
+      varying vec3 vW, vN, vL; varying vec3 vT; varying float vLeaf;
       void main(){
         float z = wrapZ(iA.x), c0 = cos(iA.z), s0 = sin(iA.z);
         vec3 q = rotY(position*iA.w*vec3(1., 0.85 + 0.4*iB.x, 1.), c0, s0);
         vec3 base = mapPos(iA.y, z); base.y -= 0.25*iA.w;
         float sway = sin(uTime*(1.1 + iB.y) + iA.x)*0.035*uWind*q.y;
         vec3 p = base + q + vec3(sway, 0., sway*0.6);
-        vW = p; vN = rotY(normal, c0, s0); vLeaf = color.r;
+        vW = p; vL = q + iA.x; vN = rotY(normal, c0, s0); vLeaf = color.r;
         vT = vec3(iB.x, iB.z, iB.w);
         gl_Position = projectionMatrix*viewMatrix*vec4(p, 1.);
       }`,
     fragmentShader: /* glsl */`
       ${LIGHT_GLSL}
-      varying vec3 vW, vN; varying vec3 vT; varying float vLeaf;
+      varying vec3 vW, vN, vL; varying vec3 vT; varying float vLeaf;
       void main(){
         vec3 n = normalize(vN);
-        float nz = texture2D(uNoise, vW.xz/3. + vW.y*0.31).b;
+        float nz = texture2D(uNoise, vL.xz/3. + vL.y*0.31).b;
         float ndl = dot(n, uSun) + (nz - .5)*0.5;                                // 明暗交界帶一點葉叢的碎邊
         vec3 dark = vec3(0.014,0.060,0.036), mid = vec3(0.045,0.135,0.032), lit = vec3(0.10,0.205,0.04);
         mid = mix(mid, vec3(0.055,0.14,0.022), vT.y*0.6); lit = mix(lit, vec3(0.145,0.225,0.036), vT.x*0.5);
@@ -339,6 +339,57 @@ export function makeTrees(small) {
         vec3 col = alb*(uSunCol*(0.10 + 0.9*smoothstep(-0.3, 0.45, ndl))*cloudShade(vW) + uAmbCol*(0.55 + 0.35*n.y));
         gl_FragColor = vec4(applyFog(col, vW), 1.);
       }`,
+  });
+  const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.matrixAutoUpdate = false;
+  return m;
+}
+
+// ── 路邊的草：護欄腳下、崖頂、擋土牆頂與牆腳。一池草葉每 96 公尺循環一次（96 整除 P，草釘在 station 上）──
+export function makeGrass(small) {
+  const L = 96, tail = 10, count = small ? 22000 : 44000;
+  const g = new THREE.InstancedBufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, 0, 0, 1, 0, 0, -0.62, 0.5, 0, 0.62, 0.5, 0, 0, 1, 0]), 3));
+  g.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4]);
+  const a = new Float32Array(count * 4), b = new Float32Array(count * 4);
+  for (let i = 0; i < count; i++) {
+    const r = rnd(); let lat, h;
+    if (r < 0.42) { lat = 3.5 + Math.pow(rnd(), 0.8) * 3.2; h = 0.12 + rnd() * 0.22 + (lat > 4.3 ? 0.12 : 0); }                       // 護欄腳下到崖頂
+    else if (r < 0.85) { lat = -(WALL + 0.13 + Math.pow(rnd(), 1.5) * 3.4); h = 0.4 + rnd() * 0.45; }       // 牆頂
+    else { lat = -(WALL - 0.03 - Math.pow(rnd(), 2) * 0.5); h = 0.16 + rnd() * 0.22; }                      // 牆腳
+    a.set([rnd() * L, lat, rnd() * 6.283, h], i * 4); b.set([rnd(), rnd(), rnd(), rnd()], i * 4);
+  }
+  g.setAttribute('iA', new THREE.InstancedBufferAttribute(a, 4)); g.setAttribute('iB', new THREE.InstancedBufferAttribute(b, 4)); g.instanceCount = count;
+  const mat = new THREE.ShaderMaterial({
+    side: THREE.DoubleSide, uniforms: Object.assign({}, U),
+    vertexShader: /* glsl */`
+      ${LIGHT_GLSL}
+      ${TERRAIN_GLSL}
+      attribute vec4 iA, iB;
+      varying vec3 vCol, vW;
+      void main(){
+        float z = mod(uD - iA.x + ${L - tail}., ${L}.) - ${L - tail}.;
+        vec3 p = mapPos(iA.y, z);
+        vec2 gp = vec2(iA.y, uD - z);
+        float gust = texture2D(uNoise, vec2(gp.x*0.03 - uTime*uWind*0.06, gp.y/120. + uTime*0.013)).a;
+        float t = position.y, flower = step(0.955, iB.y), side = position.x, tt = t;
+        if (flower > 0.5) { if (t > 0.4 && t < 0.6) { tt = 0.86; side *= 2.2; } if (t < 0.4) side *= 0.4; }
+        float hgt = iA.w*smoothstep(0., 9., z + ${L - tail}.)*(1. + flower*0.25), wid = 0.011 + 0.013*iB.x;
+        float sway = (0.10 + 0.7*gust)*uWind + sin(uTime*(2.2 + iB.z*2.5) + iB.z*40. + iA.x*0.6)*0.08*(0.4 + uWind);
+        p.xz += vec2(cos(iA.z), sin(iA.z)*0.4)*side*wid + vec2(-0.8, 0.5)*sway*hgt*tt*tt;      // 風從海往山吹
+        p.y += hgt*tt*(1. - 0.3*sway*sway*tt);
+        vW = p;
+        vec3 V = normalize(cameraPosition - p);
+        vec3 c = mix(vec3(0.030,0.095,0.020), vec3(0.11,0.215,0.040), tt)*(0.8 + 0.4*iB.w);
+        c = mix(c, vec3(0.19,0.21,0.06), step(0.8, iB.z)*0.5*tt);
+        vec3 lit = c*(uSunCol*(0.45 + 0.25*gust)*cloudShade(p) + uAmbCol*0.9) + c*uSunCol*pow(max(dot(-V, uSun), 0.), 3.)*0.6*tt;
+        if (flower > 0.5 && t > 0.4) { vec3 fc = iB.x < 0.45 ? vec3(0.80,0.78,0.70) : (iB.x < 0.8 ? vec3(0.80,0.55,0.08) : vec3(0.78,0.36,0.50)); lit = fc*(uSunCol*0.55*cloudShade(p) + uAmbCol*0.8); }
+        vCol = lit;
+        gl_Position = projectionMatrix*viewMatrix*vec4(p, 1.);
+      }`,
+    fragmentShader: /* glsl */`
+      ${LIGHT_GLSL}
+      varying vec3 vCol, vW;
+      void main(){ gl_FragColor = vec4(applyFog(vCol, vW), 1.); }`,
   });
   const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.matrixAutoUpdate = false;
   return m;
