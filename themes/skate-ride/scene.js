@@ -20,8 +20,10 @@ const q = new URLSearchParams(location.search);
 const RES = q.get('full') ? 1 : 0.75;           // 場景渲染比例；雲再減半
 const CLOUD_RES = 0.5, CLOUD_EVERY = +(q.get('cloudEvery') || 2);   // 雲每 2 格重算一次
 const SMALL = innerWidth * innerHeight < 1.0e6;
-// 追焦鏡頭（滑板手的朝向座標）：後方略高、偏海側；看向前方下坡
-const CAM = { fov: 50, pos: [0.8, 1.95, 5.6], look: [1.4, -0.35, -12], near: 0.3, far: 9000 };
+// 追焦鏡頭（滑板手的朝向座標）：貼在後方偏海側、高度在腰到胸之間（pos[1] 是離鏡頭腳下路面的高度；鏡頭在上坡那一側，所以實際約在她胸口）。
+// 看向前方偏海側：她落在畫面左三分之一，右邊留給海；巡航時身高約佔畫面 35–40%
+const CAM = { fov: 50, pos: [1.05, 0.92, 3.9], look: [1.5, 0.75, -12], near: 0.3, far: 9000 };
+const BAND = { x: [-0.52, 0.02], y: [-0.36, 0.26] };   // 她（胸口）在畫面上的容許範圍（NDC）：急彎、蹬地、煞車時超出就補鏡頭的偏航／俯仰
 if (q.get('cam')) CAM.pos = q.get('cam').split(',').map(Number);      // 除錯：?cam=x,y,z、?look=x,y,z
 if (q.get('look')) CAM.look = q.get('look').split(',').map(Number);
 const LOOP = { period: 140, k: 6 };             // 遠景閉環：x = k·1.2(1−cos a)、z = k·12 sin a
@@ -212,20 +214,30 @@ function tick(dt) {
   const yawT = Math.atan(roadC1((dP + 10) % P)) * 0.92;                          // 看前面一點的路
   sim.camYaw = sim.camYaw == null ? yawT : sim.camYaw + (yawT - sim.camYaw) * k(1.3 * Math.min(1, 0.25 + v / 5));
   const run = Math.min(1, v / 8);
-  rotY(tmp, CAM.pos[0] + Math.sin(sim.t * 0.23) * 0.14, CAM.pos[2] + Math.sin(sim.t * 0.17) * 0.15, sim.camYaw);
+  // 等你：再靠近一點（看得到臉與揮手）；坐在護欄上：拉遠拉高，主角是夕陽下的海
+  const zoom = 1 - 0.16 * st.look + 0.75 * st.sitE;
+  rotY(tmp, (CAM.pos[0] + Math.sin(sim.t * 0.23) * 0.1) * (1 - 0.5 * st.sitE), (CAM.pos[2] + Math.sin(sim.t * 0.17) * 0.1) * zoom, sim.camYaw);
   // 鏡頭不出路面：換成路的座標夾住橫向位置
   { const sC = dP - tmp.z, kC = 1 / Math.hypot(1, roadC1(sC)), aC = (tmp.x + XA - roadC(sC)) * kC; tmp.x += (THREE.MathUtils.clamp(aC, -2.6, 3.1) - aC) / kC; }
-  baseCam.position.set(tmp.x, ry(tmp.z) + CAM.pos[1] + Math.sin(sim.t * 0.31 + 1) * 0.05 + Math.sin(sim.t * 7.3) * 0.004 * run, tmp.z);
+  baseCam.position.set(tmp.x, ry(tmp.z) + CAM.pos[1] + 0.25 * st.look + 0.7 * st.sitE + Math.sin(sim.t * 0.31 + 1) * 0.035 + Math.sin(sim.t * 7.3) * 0.003 * run, tmp.z);
   rotY(look, CAM.look[0], CAM.look[2], sim.camYaw); look.y = ry(look.z) * 0.8 + CAM.look[1];
   // 坐在護欄上：鏡頭轉去看人與他面前的海
   if (st.sitE > 0.001) { rotY(tmp, dRail + 5, -9, sim.camYaw); tmp.y = 0.3; look.lerp(tmp, st.sitE * 0.75); }
+  if (st.look > 0.001) look.lerp(tmp.copy(subject).setY(subject.y + 0.25), st.look * 0.3);
   baseCam.lookAt(look);
-  baseCam.rotateZ(sim.lean * 0.14 + Math.sin(sim.t * 0.4) * 0.005);
+  baseCam.rotateZ(sim.lean * 0.12 + Math.sin(sim.t * 0.4) * 0.005);
   baseCam.fov = CAM.fov; baseCam.aspect = cam.aspect; baseCam.updateProjectionMatrix(); baseCam.updateMatrixWorld(true);
   c0.copy(subject).project(baseCam);
+  // 她不出框：胸口超出容許範圍就補偏航／俯仰（坐在護欄上時右邊放寬，她本來就在右邊）
+  { const hiX = BAND.x[1] + 0.6 * st.sitE, lx = THREE.MathUtils.clamp(c0.x, BAND.x[0], hiX), ly = THREE.MathUtils.clamp(c0.y, BAND.y[0], BAND.y[1]);
+    if (lx !== c0.x || ly !== c0.y) {
+      const th = Math.tan(THREE.MathUtils.degToRad(CAM.fov) / 2);
+      baseCam.rotateY(-Math.atan((c0.x - lx) * th * cam.aspect)); baseCam.rotateX(Math.atan((c0.y - ly) * th));
+      baseCam.updateMatrixWorld(true); c0.copy(subject).project(baseCam);
+    } }
   sim.w = FIX_W != null ? FIX_W : c.w;
   const lens = applyLens(cam, { pos: baseCam.position, quat: baseCam.quaternion, tanHalf: Math.tan(THREE.MathUtils.degToRad(CAM.fov) / 2) },
-    subject, c0, sim.w, (x, z) => ry(z) + 0.55);
+    subject, c0, sim.w, (x, z) => ry(z) + 0.4);
   const pu = post.mat.uniforms, asp = cam.aspect, cx = c0.x * 0.5 + 0.5, cy = c0.y * 0.5 + 0.5;
   pu.uCenter.value.set(cx, cy); pu.uCurve.value = lens.curve; pu.uAspect.value = asp;
   pu.uMaxR2.value = Math.pow(Math.max(cx, 1 - cx) * asp, 2) + Math.pow(Math.max(cy, 1 - cy), 2);

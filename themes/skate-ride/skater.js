@@ -19,7 +19,7 @@ const POSE = {
   cruise: { hip: [0.03, DECK + ANKLE + 0.63, 0.01], yaw: -HALF + 0.42, bend: 0.22, twist: 0.30, roll: 0, hYaw: 0.72, hPitch: 0.05,
     fF: [0, DECK, -0.20, -HALF + 0.55, 0], fB: [0, DECK, 0.22, -HALF + 0.05, 0], hL: [-0.12, -0.40, -0.16], hR: [0.13, -0.38, 0.03] },
   tuck: { hip: [0.03, DECK + ANKLE + 0.37, 0.05], yaw: -HALF + 0.72, bend: 1.12, twist: 0.22, roll: 0, hYaw: 0.5, hPitch: 0.85,
-    fF: [0, DECK, -0.22, -HALF + 0.6, 0], fB: [0, DECK, 0.24, -HALF + 0.1, 0], hL: [-0.03, -0.30, 0.27], hR: [0.03, -0.30, 0.27] },
+    fF: [0, DECK, -0.22, -HALF + 0.6, 0], fB: [0, DECK, 0.24, -HALF + 0.1, 0], hL: [0.05, -0.40, 0.07], hR: [-0.05, -0.40, 0.07] },
   push: { hip: [-0.01, DECK + ANKLE + 0.65, -0.07], yaw: -0.35, bend: 0.34, twist: 0.1, roll: 0, hYaw: 0.25, hPitch: 0.1,
     fF: [0, DECK, -0.17, -0.15, 0], fB: [0.21, 0, 0.1, -0.1, 0], hL: [-0.10, -0.40, -0.08], hR: [0.10, -0.40, 0.02] },
   brake: { hip: [0.05, DECK + ANKLE + 0.67, 0.02], yaw: -0.42, bend: 0.04, twist: -0.1, roll: 0, hYaw: 0.3, hPitch: 0,
@@ -118,7 +118,10 @@ export function makeSkater() {
       if (o.isBone) { const n = o.name.replace(/^mixamorig:?/, ''); bones[n] = o; bindQ[n] = o.getWorldQuaternion(Qn()); bindP[n] = o.getWorldPosition(V()); }
       if (o.isSkinnedMesh) {   // Tripo 的材質是半透明混合：換成不透明的 toon 材質（跟場景同一套兩段明暗），只留底色貼圖
         o.frustumCulled = false; const m = o.material;
-        o.material = new THREE.MeshToonMaterial({ map: m.map, gradientMap: grad, side: THREE.DoubleSide, transparent: false, depthWrite: true }); m.dispose();
+        const ramp = new Uint8Array(32); for (let i = 0; i < 32; i++) ramp[i] = 150 + 105 * smooth((i / 31 - 0.46) / 0.2);
+        const soft = new THREE.DataTexture(ramp, 32, 1, THREE.RedFormat); soft.minFilter = soft.magFilter = THREE.LinearFilter; soft.needsUpdate = true;
+        if (m.map) m.map.anisotropy = 4;
+        o.material = new THREE.MeshToonMaterial({ map: m.map, gradientMap: soft, side: THREE.DoubleSide, transparent: false, depthWrite: true }); m.dispose();
       }
     });
     for (const n in PARENT) if (!bones[n] || !bones[PARENT[n]]) { console.warn('skater model: missing bone', n); return false; }
@@ -174,7 +177,12 @@ export function makeSkater() {
     }
     for (const A of arms) {
       const sd = A.s < 0 ? 'Left' : 'Right', hnd = A.s < 0 ? p.hL : p.hR;
-      keepW(sd + 'Shoulder'); fk(sd + 'Shoulder'); fk(sd + 'Arm'); ra.copy(R.P[sd + 'Arm']);
+      keepW(sd + 'Shoulder'); fk(sd + 'Shoulder'); fk(sd + 'Arm');
+      // 鎖骨：往手的方向帶三成，手舉高／往後伸時肩膀才不會擠成一團
+      rc.set(hnd[0], hnd[1], hnd[2]).applyQuaternion(qTw); dirM(rc).normalize();
+      delta(D0, 'Spine2'); rd.subVectors(R.bindP[sd + 'Arm'], R.bindP[sd + 'Shoulder']).normalize().applyQuaternion(D0);
+      qF.copy(qI).slerp(qB.setFromUnitVectors(rd, rc), 0.3 * (1 - sit)).multiply(D0);
+      setW(sd + 'Shoulder', qA.copy(qF).multiply(R.bindQ[sd + 'Shoulder'])); fk(sd + 'Arm'); ra.copy(R.P[sd + 'Arm']);
       // 手的落點：姿勢裡是「相對肩膀」的位移，照她的臂長縮放
       rc.set(hnd[0], hnd[1], hnd[2]).multiplyScalar(R.reach / 0.48).applyQuaternion(qTw); dirM(rc).multiplyScalar(1 / R.S).add(ra);
       if (sit > 0.01) rc.lerp(toM(rf.set(o.dRail - 0.02, 0.83, A.s * 0.25)), sit);
@@ -267,7 +275,7 @@ export function makeSkater() {
       const f = Lg.s < 0 ? p.fF : p.fB, ground = f[1] < DECK - 0.03 || sit > 0.5;
       a.set(Lg.s * 0.09, -0.04, 0).applyMatrix4(pelvis.matrix);
       const cy = Math.cos(f[3]), sy = Math.sin(f[3]);                              // 腳尖方向 (−sin, 0, −cos)
-      c.set(f[0], f[1], f[2]); if (ground) toBody(c);
+      c.set(f[0], f[1] + (ground ? 0.12 * Math.sin(Math.max(f[4], 0)) * (1 - sit) : 0), f[2]); if (ground) toBody(c);
       Lg.shoe.position.copy(c); Lg.shoe.rotation.set(-f[4], f[3], ground ? -g : 0, 'YXZ');
       c.set(f[0] + sy * 0.05, f[1] + ANKLE + f[4] * 0.05, f[2] + cy * 0.05); if (ground) toBody(c);   // 腳踝在鞋底中心後上方
       pole.set(-Math.sin(p.yaw), 0.15, -Math.cos(p.yaw)).addScaledVector(e.set(Math.cos(p.yaw), 0, -Math.sin(p.yaw)), Lg.s * 0.35);   // 膝蓋朝胸口方向、略往外
