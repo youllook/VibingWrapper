@@ -8,8 +8,8 @@ const num = (k, d) => (q.has(k) ? +q.get(k) : d);
 const PARAMS = {
   res: num('res', 0.5),
   fov: 50,
-  alt: 0.06,           // 鏡頭高度（地球半徑）
-  pitch: -12,          // 鏡頭俯仰（度）：地平線落在畫面下 1/3
+  alt: 0.10,           // 鏡頭高度（地球半徑）
+  pitch: -17,          // 鏡頭俯仰（度）：地平線落在畫面下 1/3
   sunScreen: [0.37, 0.33], // 太陽在畫面的位置（左→右、上→下）
   sunDist: 60,
   sunAng: 5.2,         // 太陽視半徑（度）
@@ -176,26 +176,35 @@ const slatMat = new THREE.ShaderMaterial({
 #include <logdepthbuf_fragment>
       vec3 N=normalize(vN); vec3 Ls=normalize(sunPos-vW); vec3 V=normalize(cameraPosition-vW);
       float face=dot(N,Ls);
-      // 局部座標：x＝沿環，y＝寬度方向，z＝厚度
-      vec2 g=abs(fract(vL.xy*vec2(4.,7.)+0.5)-0.5);
-      float grid=smoothstep(0.47,0.5,max(g.x,g.y));                      // 電池格線
-      float edge=smoothstep(0.44,0.5,max(abs(vL.x),abs(vL.y)));         // 邊框
+      // 局部座標：x＝沿環（-0.5..0.5），y＝寬度方向，z＝厚度
       float front=step(0.,face);
-      vec3 cell=mix(vec3(0.03,0.06,0.16), vec3(0.55,0.58,0.62), max(grid,edge));
-      vec3 back=mix(vec3(0.20,0.21,0.23), vec3(0.42,0.43,0.45), edge);
-      vec3 base=mix(back, cell, front);
+      float ay=abs(vL.y)*2.;                                             // 0＝中線，1＝邊
+      float seam=smoothstep(0.42,0.5,abs(fract(vL.y*6.+0.5)-0.5));       // 沿環的細縫（長條集能膜）
+      float frame=smoothstep(0.485,0.5,abs(vL.x))*0.6+smoothstep(0.95,1.,ay); // 片框
+      float var=0.75+0.5*vRU.z;                                          // 每片亮度不同，避免整片一樣
+      vec3 film=mix(vec3(0.05,0.07,0.14), vec3(0.16,0.12,0.08), 0.4*var); // 集能膜：深色帶一點暖
+      vec3 back=vec3(0.16,0.16,0.18);
+      vec3 base=mix(back, film, front);
+      base=mix(base, vec3(0.5,0.48,0.45), max(frame,seam*0.25));
       float dif=max(face,0.)*0.9+0.08;
-      vec3 Hh=normalize(Ls+V); float sp=pow(max(dot(N,Hh),0.),80.)*front;
-      vec3 c=base*dif*vec3(1.,0.85,0.65)*2.+vec3(1.,0.8,0.5)*sp*3.;
-      // 吃到的光：攤開越多越熱，沿環有能量脈衝往前流
-      float pulse=pow(0.5+0.5*sin(vRU.y*6.2831*(vRU.x<0.5?10.:5.)-time*1.6+vRU.x*1.3),6.);
-      float heat=vD*vD*cap;
-      vec3 gold=vec3(1.0,0.48,0.12);
-      c=mix(c, c*0.35, heat);
-      c+=gold*heat*(0.55+0.25*(1.-grid)+1.2*pulse)*(0.7+0.3*front);                          // 背面也透出熔金
-      // 收起時沿環的小導航燈（每片中心一點）
-      float node=smoothstep(0.08,0.,length(vL.xy*vec2(1.,0.6)))*(1.-vD);
-      c+=vec3(1.,0.7,0.35)*node*(0.6+0.4*sin(time*2.+vRU.z*30.))*2.;
+      vec3 Hh=normalize(Ls+V); float sp=pow(max(dot(N,Hh),0.),60.);
+      vec3 c=base*dif*vec3(1.,0.85,0.65)*2.+vec3(1.,0.75,0.45)*sp*0.8*(1.-frame);
+      // 吃到的光：攤開越多越熱（主環先熱），中線最亮；脈衝是細細的光沿環跑
+      float heat=vD*vD*(0.4+0.6*cap)*var;
+      float pz=fract(vRU.y*(vRU.x<0.5?8.:4.)-time*0.22+vRU.x*0.31);
+      float pulse=smoothstep(0.025,0.,abs(pz-0.5))*vD*vD;
+      vec3 gold=vec3(1.0,0.46,0.10);
+      float prof=1.-0.55*ay*ay;
+      c=mix(c, c*0.3, heat);
+      c+=gold*heat*prof*(0.45+0.35*(1.-seam))*(0.75+0.25*front);
+      c+=gold*pulse*prof*0.9;
+      c+=gold*frame*heat*0.6;                                            // 片框燒紅
+      // 正在翻開的那一刻：白熱一閃
+      float flash=pow(sin(3.14159*clamp(vD,0.,1.)),6.);
+      c+=vec3(1.,0.8,0.55)*flash*1.6;
+      // 收起時沿環的小導航燈
+      float node=smoothstep(0.14,0.,length(vec2(vL.x,vL.y*0.3)))*(1.-vD)*step(0.9,fract(vRU.y*(vRU.x<0.5?40.:21.)));
+      c+=vec3(1.,0.65,0.3)*node*(0.6+0.4*sin(time*2.+vRU.z*30.))*3.;
       gl_FragColor=vec4(c,1.);
 #include <tonemapping_fragment>
 #include <colorspace_fragment>
@@ -215,7 +224,7 @@ const railMat = new THREE.ShaderMaterial({
   fragmentShader: `${FH}
     void main(){
 #include <logdepthbuf_fragment>
-      vec3 c=vec3(0.55,0.42,0.30)*(0.5+0.5*max(dot(normalize(vN),normalize(sunPos-vW)),0.))*(1.+cap*1.5);
+      vec3 c=vec3(0.55,0.45,0.36)*(0.45+0.55*max(dot(normalize(vN),normalize(sunPos-vW)),0.))*(1.-0.6*cap);
       gl_FragColor=vec4(c,1.);
 ${FOUT}
     }`,
@@ -242,12 +251,12 @@ const earthMat = new THREE.ShaderMaterial({
       vec2 uv=vec2((lon+PI)/(2.*PI), 0.5+lat/PI);
       vec3 col=texture2D(day,uv).rgb; vec3 lit=texture2D(lights,uv).rgb;
       float cl=texture2D(clouds, uv+vec2(spinC,0.)).r;
-      cl=smoothstep(0.2,0.7,cl+(vn(n*60.)-0.5)*0.15);
+      cl=smoothstep(0.12,0.9,cl+(vn(n*80.)-0.5)*0.1)*0.95;
       vec3 N=normalize(vN), V=normalize(cameraPosition-vW), L=eSun;
       float dif=max(dot(N,L),0.);
       float water=smoothstep(0.02,0.10,col.b-max(col.r,col.g));
       col=mix(col, vec3(0.015,0.08,0.26), water*0.6);                 // 深寶藍海（參考破壞星球）
-      col=mix(vec3(dot(col,vec3(.3,.59,.11))), col, 1.2);
+      col=mix(vec3(dot(col,vec3(.3,.59,.11))), col, 0.95)*mix(1.,0.8,1.-water);
       float cs=texture2D(clouds, uv+vec2(spinC-0.0015,-0.001)).r;    // 雲影
       vec3 c=col*(0.03+1.6*dif)*(1.-0.45*smoothstep(0.2,0.8,cs));
       vec3 Hh=normalize(L+V); float nh=max(dot(N,Hh),0.);
@@ -426,7 +435,7 @@ function updateRings() {
       Q.setFromRotationMatrix(M4.makeBasis(X, Y, Z));
       Q2.setFromAxisAngle(new THREE.Vector3(1, 0, 0), (1 - dd) * 1.4);
       Q.multiply(Q2);
-      const L = (2 * Math.PI * r.R / r.n) * 0.94;
+      const L = (2 * Math.PI * r.R / r.n) * 0.985;
       SC.set(L, r.W * (0.04 + 0.96 * dd), r.W * 0.012);
       M4.compose(PO, Q, SC);
       slats.setMatrixAt(r.start + j, M4);
