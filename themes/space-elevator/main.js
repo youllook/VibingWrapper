@@ -496,10 +496,27 @@ function applyLook() {
 
 const streakOf = (v) => Math.max(0, v - 60) / 30 * 1.6;   // 一格（1/30 s）走的距離×拉長倍率（氛圍：比真實快門長）
 let climb = 0, last = performance.now(), paused = false, lastDraw = 0;
+// 自動解析度：顯卡跟不上（例如內顯）就一階一階降渲染解析度，順了再慢慢升回來。?res= 指定時關閉。
+// 2026-11-29 實測：RTX 2060S 半解析度 2–7 ms、Apple M4 內顯 4–7 ms；模擬 UHD 630 級內顯（2060S 畫 16 倍像素）25–80 ms。
+const AUTO = !q.has('res') && !IDS, RES_MIN = 0.3;
+const AR = { res: P.res, cap: P.res, ema: 33, slow: 0, good: 0, upAt: -1e9, t: 0 };
+function autoRes(iv) {
+  if (!AUTO || iv > 500) return;                    // 暫停／切回來的那一格不算
+  AR.t += iv; AR.ema += (iv - AR.ema) * 0.1;
+  AR.slow = AR.ema > 40 ? AR.slow + iv : 0;          // 持續低於約 25 fps
+  AR.good = AR.ema < 35 ? AR.good + iv : 0;
+  let r = AR.res;
+  if (AR.slow > 2000 && AR.res > RES_MIN) {
+    if (AR.t - AR.upAt < 30000) AR.cap = AR.res * 0.99;   // 剛升上來就又卡：這一階以上不再試（不來回跳）
+    r = Math.max(RES_MIN, AR.res * 0.85);
+  } else if (AR.good > 20000 && AR.res / 0.85 <= AR.cap + 1e-6) { r = Math.min(P.res, AR.res / 0.85); AR.upAt = AR.t; }
+  if (r !== AR.res) { AR.res = r; AR.slow = AR.good = 0; AR.ema = 33; renderer.setPixelRatio(r); resize(); }
+}
 function loop(now) {
   requestAnimationFrame(loop);
   if (paused || document.hidden) { last = now; return; }
   if (now - lastDraw < 1000 / 30 - 2) return;   // 規格：30 fps 上限
+  autoRes(now - lastDraw);
   lastDraw = now;
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   if (!IDS && !FREEZE) step(dt);
@@ -514,7 +531,7 @@ function mask(w = 480, h = 270) {
   const cw = innerWidth, ch = innerHeight;
   renderer.setPixelRatio(1); resize(w, h); placeClamps(climb); draw();
   const url = renderer.domElement.toDataURL('image/png');
-  renderer.setPixelRatio(P.res); resize(cw, ch); return url;
+  renderer.setPixelRatio(AR.res); resize(cw, ch); return url;
 }
 function set(o) { Object.assign(P, o); applyCams(); if (!IDS) applyLook(); placeClamps(climb); draw(); }
 // 錄影／除錯：直接跳到某個狀態並快轉 sec 秒（不播雲牆時可用 noWall）
@@ -524,7 +541,7 @@ function jump(name, sec = 0, h) {
   applyLook(); placeClamps(climb, streakOf(S.speed)); draw();
 }
 
-window.theme = { PARAMS, STATES, CONFIG, S, ready, mask, set, draw, jump, F, far, near, renderer, resize,
+window.theme = { AR, autoRes, PARAMS, STATES, CONFIG, S, ready, mask, set, draw, jump, F, far, near, renderer, resize,
   applyState, setSessions: (a) => { sessions = a || []; }, requestState: () => stateName, setState: (n) => { stateName = n; } };
 window.wpPause = (on) => { paused = !!on; };
 document.addEventListener('visibilitychange', () => { last = performance.now(); });
