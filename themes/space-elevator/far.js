@@ -35,7 +35,7 @@ export const U = { night: { value: 0 }, air: { value: 0 }, time: { value: 0 }, s
 
 export function makeFar({ ids, sunDir, camPos, tex }) {
   // 雲殼與地球共用（地上的雲影）。cloudT＝NASA GEOS-5 全球雲圖（公有領域）分離出的雲量；eInv＝世界→地球物件空間（算經緯度）
-  const CL = { cov: { value: 0.48 }, freq: { value: 0.017 }, cAlt: { value: 7 }, cloudT: { value: tex.cloud }, eInv: { value: new THREE.Matrix3() } };
+  const CL = { cov: { value: 0.48 }, freq: { value: 0.017 }, cAlt: { value: 7 }, cloudT: { value: tex.cloud }, eInv: { value: new THREE.Matrix3() }, ref: { value: new THREE.Vector2() } };
   const COVER = `
       uniform sampler2D cloudT; uniform mat3 eInv;
       vec2 llUV(vec3 w){ vec3 n=normalize(eInv*(w-vec3(0.,-${R}.,0.))); float lat=asin(clamp(n.y,-1.,1.)), lon=atan(-n.z,n.x);
@@ -148,10 +148,10 @@ ${FS_OUT}
   // 用數值梯度算法線、跟低角度太陽打光（亮頂、藍灰底、逆光金邊）。小層依像素大小淡出（不閃、省效能）。
   const cloudMat = new THREE.ShaderMaterial({
     transparent: !ids, depthWrite: false, side: THREE.DoubleSide,   // 雲層底下也看得到（從下面看）
-    uniforms: { ...common, cov: CL.cov, freq: CL.freq, gold: U.gold, cloudT: CL.cloudT, eInv: CL.eInv, cAlt: CL.cAlt },
+    uniforms: { ...common, cov: CL.cov, freq: CL.freq, gold: U.gold, cloudT: CL.cloudT, eInv: CL.eInv, cAlt: CL.cAlt, ref: CL.ref },
     vertexShader: VS,
     fragmentShader: `${FS_HEAD}${ATMO}${NOISE}${COVER}
-      uniform float cov, freq, gold, cAlt;
+      uniform float cov, freq, gold, cAlt; uniform vec2 ref;
       vec2 hh2(vec2 p){ vec3 p3=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973)); p3+=dot(p3,p3.yzx+33.33); return fract((p3.xx+p3.yz)*p3.zy); }
       float wor(vec2 x){ vec2 i=floor(x), f=fract(x); float acc=0.;   // 平滑 F1：圓丘之間是圓滑的谷，不出折線
         for(int y=-1;y<=1;y++) for(int k=-1;k<=1;k++){ vec2 g=vec2(k,y);
@@ -166,8 +166,11 @@ ${FS_OUT}
 #include <logdepthbuf_fragment>
         vec3 p=vW*freq+vec3(time*0.004,time*0.0015,time*0.003);
         float n=cover(vW,p);
-        vec2 x=vW.xz+vec2(time*0.004,time*0.003)/freq;
-        float fw=max(length(fwidth(vW.xz)),1e-3);
+        // 地表經緯度座標（km，東、北）：雲的圓丘跟著地球轉
+        vec3 no=normalize(eInv*(vW+vec3(0.,${R}.,0.))); float la=asin(clamp(no.y,-1.,1.)), lo=atan(-no.z,no.x);
+        vec2 x=vec2((lo-ref.x)*cos(la), la-ref.y)*${R}.+vec2(time*0.004,time*0.003)/freq;   // 相對起點經緯度（數值小、不失精度）
+        float fw=max(length(fwidth(x)),1e-3);
+        vec3 eo=vec3(-sin(lo),0.,-cos(lo)), nO=vec3(-sin(la)*cos(lo), cos(la), sin(la)*sin(lo));
         float H=puffs(x,fw);
         float Hn=H/7.;                                          // 約 0–1
         float thr=1.0-cov;
@@ -186,7 +189,8 @@ ${FS_OUT}
         float e=max(fw*1.2,0.04);
         float gx=(puffs(x+vec2(e,0.),fw)-H)/e, gz=(puffs(x+vec2(0.,e),fw)-H)/e;
         float edge=smoothstep(thr, thr+0.3, D);                // 雲塊內部厚、邊緣薄
-        vec3 nn=normalize(N*1.0-vec3(gx,0.,gz)*(0.1+1.4*edge*edge));   // 薄雲平、厚雲才鼓
+        vec3 gw=(gx*eo+gz*nO)*eInv;                            // 物件→世界（轉置）
+        vec3 nn=normalize(N*1.0-gw*(0.1+1.4*edge*edge));   // 薄雲平、厚雲才鼓
         float ld=dot(nn,sunDir);
         float lit=smoothstep(-0.2,0.6,ld);
         // 大尺度假立體：往太陽方向偏一點再取一次覆蓋率
@@ -216,12 +220,14 @@ ${FS_OUT}
   cloudShell.position.copy(earth.position);
 
   // ---------- 積雲堆（體積光線行進；單位球物件空間） ----------
-  const bankMat = new THREE.ShaderMaterial({
+  // 積雲（體積光線行進）：做成工廠，雲層附近的一朵朵積雲都用它（共用 night/air/time，各自的相機座標與種子）
+  const cumulusMat = (seed, st = 64, ls = 4) => new THREE.ShaderMaterial({
     transparent: !ids, depthWrite: false, depthTest: false, side: THREE.BackSide,
-    uniforms: { ...common, camObj: { value: new THREE.Vector3() }, sunObj: { value: new THREE.Vector3(1, 0, 0) }, seed: { value: 3.7 } },
+    defines: { ST: st, LS: ls },
+    uniforms: { ...common, camObj: { value: new THREE.Vector3() }, sunObj: { value: new THREE.Vector3(1, 0, 0) }, seed: { value: seed }, fade: { value: 1 } },
     vertexShader: VS,
     fragmentShader: `${FS_HEAD}${NOISE}
-      uniform vec3 camObj, sunObj; uniform float seed;
+      uniform vec3 camObj, sunObj; uniform float seed, fade;
       float dens(vec3 p){
         vec3 q=p*vec3(0.5,1.05,0.68);                      // 寬扁的一團（跟灰模球堆同範圍）
         float shape=1.0-length(q);
@@ -235,7 +241,7 @@ ${FS_OUT}
         vec3 ro=camObj, rd=normalize(vO-camObj);
         float b=dot(ro,rd), c=dot(ro,ro)-4.84, h=b*b-c; if(h<0.) discard;
         h=sqrt(h); float t0=max(-b-h,0.), t1=-b+h;
-        const int ST=64; float dt=(t1-t0)/float(ST);
+        float dt=(t1-t0)/float(ST);
         float T=1.; vec3 C=vec3(0.);
         float t=t0+0.5*dt;
         for(int i=0;i<ST;i++){
@@ -243,24 +249,62 @@ ${FS_OUT}
           vec3 p=ro+rd*t;
           float d=dens(p); if(d<0.01){ t+=dt*2.5; continue; }   // 空的地方大步跳過
           t+=dt;
-          float l=0.; for(int j=1;j<=4;j++) l+=dens(p+sunObj*0.16*float(j));
+          float l=0.; for(int j=1;j<=LS;j++) l+=dens(p+sunObj*(0.64/float(LS))*float(j));
           float light=exp(-l*2.2);
           vec3 col=mix(vec3(0.34,0.42,0.60)+air*vec3(.12,.14,.16), vec3(1.0,0.96,0.90), light)+vec3(1.,.8,.55)*pow(light,4.)*0.25;
           float a=1.-exp(-d*dt*16.);
           C+=T*a*col; T*=1.-a; if(T<0.02) break;
         }
-        float A=1.-T;
+        float A0=1.-T, A=A0*fade;
         if(ids>0.5){ if(A<0.5) discard; gl_FragColor=vec4(0,1,0,1); return; }
         if(A<0.004) discard;
-        vec3 cc=C/max(A,1e-3); cc=mix(cc, vec3(.07,.09,.16)*dot(cc,vec3(.33)), night*0.95);   // 夜：跟雲殼同一個暗度
+        vec3 cc=C/max(A0,1e-3); cc=mix(cc, vec3(.07,.09,.16)*dot(cc,vec3(.33)), night*0.95);   // 夜：跟雲殼同一個暗度
         gl_FragColor=vec4(cc, A);
 ${FS_OUT}
       }`,
   });
+  const bankMat = cumulusMat(3.7);
   const bank = new THREE.Mesh(new THREE.BoxGeometry(4.4, 4.4, 4.4), bankMat);
+  bank.visible = false;   // 用戶：移除左側大積雲（2026-11-29）
+  const cuBox = new THREE.BoxGeometry(4.4, 4.4, 4.4);
+  const makeCumulus = (seed) => { const m = new THREE.Mesh(cuBox, cumulusMat(seed, 40, 3)); m.frustumCulled = false; m.renderOrder = 10; return m; };
   bank.frustumCulled = false; bank.renderOrder = 10; // 盒子下半截埋進地表，不做深度測試、最後畫
 
-  return { earth, earthMat, sky, skyMat, cloudShell, cloudMat, bank, bankMat, CL };
+  // ---------- 月球（目標）：程式月面（月海＋隕石坑），太陽打光；出了大氣才浮現 ----------
+  const moonMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: { sunDir: { value: sunDir }, show: { value: 0 }, night: U.night },
+    vertexShader: VS,
+    fragmentShader: `#include <common>
+#include <logdepthbuf_pars_fragment>
+      varying vec3 vW; varying vec3 vO; uniform vec3 sunDir; uniform float show, night;
+      ${NOISE}
+      vec3 h33(vec3 p){ p=vec3(dot(p,vec3(127.1,311.7,74.7)),dot(p,vec3(269.5,183.3,246.1)),dot(p,vec3(113.5,271.9,124.6))); return fract(sin(p)*43758.5453); }
+      // 隕石坑：3D 細胞，坑底暗、坑緣亮
+      float crater(vec3 p){ vec3 i=floor(p), f=fract(p); float r=0.;
+        for(int z=-1;z<=1;z++) for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec3 g=vec3(x,y,z); vec3 h=h33(i+g);
+          float rad=0.18+0.25*h.x; float d=length(g+h-f)/rad; if(d<1.3) r+=(d<1.? -0.35*(1.-d*d):0.25*(1.-abs(d-1.15)/0.15))*step(0.45,h.y); }
+        return r; }
+      void main(){
+#include <logdepthbuf_fragment>
+        if(show<0.002) discard;
+        vec3 n=normalize(vO);
+        float maria=smoothstep(0.52,0.62,fbm(n*2.3+7.));
+        float alb=mix(0.62,0.34,maria)*(0.9+0.2*fbm(n*9.));
+        alb*=1.+crater(n*5.)*0.6+crater(n*13.)*0.35;
+        vec3 N=n;   // 月球沒有旋轉：物件法線＝世界法線
+        float dif=max(dot(N,sunDir),0.);
+        vec3 c=vec3(1.0,0.97,0.92)*alb*(0.02+1.5*pow(dif,0.8));
+        c+=vec3(0.04,0.05,0.07)*(1.-dif)*0.4;                     // 地球照：暗面一點點灰藍
+        gl_FragColor=vec4(c,show);
+#include <tonemapping_fragment>
+#include <colorspace_fragment>
+      }`,
+  });
+  const moon = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 32), moonMat);
+  moon.renderOrder = -5; moon.frustumCulled = false; moon.visible = !ids;
+
+  return { earth, earthMat, sky, skyMat, cloudShell, cloudMat, bank, bankMat, CL, makeCumulus, moon, moonMat };
 }
 
 // 把地球轉到「鏡頭正下方是 (lat0, lon0)、鏡頭正前方（−Z）朝 heading（0＝北、90＝東）」

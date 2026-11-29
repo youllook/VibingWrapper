@@ -56,7 +56,10 @@ const F = makeFar({ ids: IDS, sunDir, camPos, tex: {
   cloud: (() => { const t = texL.load('textures/clouds_4k.webp'); t.anisotropy = 8; return t; })(), dayG: ltex('earth_day_4k.webp'), dayD: ltex('eastasia_day.webp'), nightG: ltex('earth_night_4k.webp'), nightD: ltex('eastasia_night.webp') } });
 const { earth, cloudShell, bank, sky } = F;
 const cloudMat = F.cloudMat;
-far.add(sky, earth, cloudShell, bank);
+far.add(sky, earth, cloudShell, bank, F.moon);
+// 雲層附近的一朵朵積雲（跟原本左側那團同一個體積雲 shader）：方位（相對鏡頭正前方，度）、水平距離 km、半徑 km
+const CU = [[-38, 9, 1.6], [-12, 16, 2.4], [14, 11, 1.4], [32, 22, 3.0], [55, 13, 1.8], [-62, 24, 2.6], [5, 30, 3.2], [24, 7, 1.0]]
+  .map(([az, d, r], i) => { const m = F.makeCumulus(1.3 + i * 2.17); far.add(m); return { m, az: az * Math.PI / 180, d, r }; });
 
 // ---------------- near 場景（m） ----------------
 const near = new THREE.Scene();
@@ -256,6 +259,7 @@ function applyCams() {
   const frame = (a, b) => { const a2 = b.clone().addScaledVector(a, -b.dot(a)).normalize(); return new THREE.Matrix4().makeBasis(a, a2, new THREE.Vector3().crossVectors(a, a2)); };
   const A = frame(dVp, dC), B = frame(new THREE.Vector3(0, 1, 0), u);
   nearCam.quaternion.setFromRotationMatrix(B.multiply(A.transpose()));
+  capsule.position.y = typeof S === 'undefined' ? 0 : S.capOff;   // 交棒時艙沿導軌滑（相機不跟）
   applyFar();
 }
 // 大氣量：雲層以下＝1；穿出雲層後很快掉到 0（天轉黑）
@@ -269,7 +273,8 @@ function applyFar() {
   cloudMat.uniforms.cov.value = P.cov + 0.08 * (FIXALT && IDS ? 0 : airAt(P.alt));
   cloudMat.uniforms.freq.value = P.cfreq;
   F.earthMat.uniforms.cAlt.value = P.cloudAlt;
-  orientEarth(earth, P.lat0, P.lon0, P.heading);
+  orientEarth(earth, P.lat0, P.lon0 - S.lon, P.heading);   // S.lon：越高轉越快（往西轉：台灣→中國→印度，看得到陸地）
+  F.CL.ref.value.set(P.lon0 * D2R, P.lat0 * D2R);
   earth.updateMatrix(); F.CL.eInv.value.setFromMatrix4(earth.matrix).transpose();   // 只有旋轉：轉置＝反矩陣
   camPos.copy(farCam.position); sky.position.copy(camPos);
   F.skyMat.uniforms.dip.value = Math.acos(R / (R + P.alt));
@@ -287,6 +292,24 @@ function applyFar() {
   bank.scale.setScalar(br);
   F.bankMat.uniforms.camObj.value.copy(camPos).sub(bank.position).divideScalar(br);
   F.bankMat.uniforms.sunObj.value.copy(sunDir);
+  // 積雲：底在雲層高度，跟風慢慢飄；40 km 以上淡掉
+  const cuFade = 1 - THREE.MathUtils.smoothstep(P.alt, 20, 45);
+  for (const c of CU) {
+    c.m.visible = cuFade > 0.01 && !IDS;
+    if (!c.m.visible) continue;
+    const drift = ((S.t * 0.006 + c.az * 9) % 8) - 4;   // km
+    c.m.position.set(Math.sin(c.az) * c.d + drift, P.cloudAlt + c.r * 0.6, -Math.cos(c.az) * c.d);
+    c.m.scale.setScalar(c.r);
+    c.m.material.uniforms.camObj.value.copy(camPos).sub(c.m.position).divideScalar(c.r);
+    c.m.material.uniforms.sunObj.value.copy(sunDir);
+    c.m.material.uniforms.fade.value = cuFade;
+  }
+  // 月球＝目標：在導軌消失點附近（電梯盡頭），出了大氣才浮現，越靠近越大
+  const show = THREE.MathUtils.smoothstep(P.alt, 25, 90);
+  F.moonMat.uniforms.show.value = IDS ? 0 : show;
+  const md = new THREE.Vector3(2 * 0.385 - 1, 1 - 2 * 0.085, 0.5).unproject(farCam).sub(farCam.position).normalize();
+  F.moon.position.copy(camPos).addScaledVector(md, 15000);
+  F.moon.scale.setScalar(15000 * Math.tan(4.2 * D2R) * (1 + 0.25 * THREE.MathUtils.smoothstep(P.alt, 100, 150)));
 }
 
 function resize(w = innerWidth, h = innerHeight) {
@@ -296,9 +319,22 @@ function resize(w = innerWidth, h = innerHeight) {
 }
 addEventListener('resize', () => resize());
 
+// 交棒轉場：換高度那一刻先把舊的遠景拍下來，再淡出（新的遠景在底下）
+let snapRT = null;
+const snapMat = new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false, opacity: 0 });
+const snapScene = new THREE.Scene(); snapScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), snapMat));
+const snapCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+function takeSnap() {
+  const v = renderer.getDrawingBufferSize(new THREE.Vector2());
+  if (!snapRT || snapRT.width !== v.x || snapRT.height !== v.y) {
+    snapRT?.dispose(); snapRT = new THREE.WebGLRenderTarget(v.x, v.y, { type: THREE.HalfFloatType }); snapMat.map = snapRT.texture; snapMat.needsUpdate = true;
+  }
+  renderer.setRenderTarget(snapRT); renderer.clear(); renderer.render(far, farCam); renderer.setRenderTarget(null);
+}
 function draw() {
   renderer.clear();
   renderer.render(far, farCam);
+  if (snapMat.opacity > 0.001 && snapRT) renderer.render(snapScene, snapCam);
   renderer.clearDepth();
   renderer.render(near, nearCam);
   if (wallMat.uniforms.amt.value > 0.001) renderer.render(wallScene, wallCam);
@@ -332,9 +368,11 @@ setInterval(poll, 1000); poll();
 const S = {   // 動態值（平滑後）
   h: (STATES[stateName] || STATES.idle).h0, speed: 0, lamp: 1, stars: 0, gold: 0, night: 0,
   wall: -1, wallTo: 0, prev: '', flash: 0, otherY: 1e5, otherCool: 20, t: 0,
+  swap: -1, swapTo: 0, capOff: 0, snap: 0, lon: 0,
 };
-// 雲牆：0→0.55 s 白雲吞沒、0.55 s 時跳回低空、0.55→1.6 s 散開
-function startWall(to) { if (S.wall < 0) { S.wall = 0; S.wallTo = to; } }
+// 交棒（回低空）：現在這台艙沿導軌往上滑走（0–1.1 s）→ 換高度、舊遠景淡出（1.1–2.3 s）→ 新的一台從下面滑進來接（1.1–2.6 s）
+// （原本是雲牆；2026-11-29 用戶改成換車比較順）
+function startWall(to) { if (S.swap < 0) { S.swap = 0; S.swapTo = to; } }
 function step(dt) {
   const st = STATES[stateName] || STATES.idle;
   if (stateName !== S.prev) {
@@ -344,17 +382,23 @@ function step(dt) {
     if (stateName === 'waiting') S.flash = 0; // 到站後閃
     S.prev = stateName;
   }
-  // 雲牆進行中
-  if (S.wall >= 0) {
-    S.wall += dt;
-    if (S.wall >= 0.55 && S.wallTo) { S.h = S.wallTo; S.wallTo = 0; S.speed = Math.max(S.speed, 60); S.otherY = 1e5; S.otherCool = 30; }
-    if (S.wall >= 1.6) S.wall = -1;
+  const ss = THREE.MathUtils.smoothstep;
+  if (S.swap >= 0) {
+    S.swap += dt;
+    if (S.swap >= 1.1 && S.swapTo) {
+      if (!IDS) takeSnap();
+      S.h = S.swapTo; S.swapTo = 0; S.lon = 0; S.speed = Math.max(S.speed, 60); S.otherY = 1e5; S.otherCool = 30;
+    }
+    const a = S.swap;
+    S.capOff = a < 1.1 ? 80 * Math.pow(a / 1.1, 2.2) : -70 * Math.pow(1 - ss(a, 1.1, 2.6), 2);
+    S.snap = a < 1.1 ? 0 : 1 - ss(a, 1.1, 2.3);
+    if (a >= 2.6) { S.swap = -1; S.capOff = 0; S.snap = 0; }
   }
-  const w = S.wall < 0 ? 0 : S.wall < 0.55 ? THREE.MathUtils.smoothstep(S.wall, 0, 0.55) : 1 - THREE.MathUtils.smoothstep(S.wall, 0.75, 1.6);
+  const w = 0;
   const pass = Math.exp(-Math.pow((S.h - P.cloudAlt) / 0.7, 2)) * 0.85;   // 穿過雲層那一下白茫茫（不跳高度）
   wallMat.uniforms.amt.value = Math.max(w, IDS ? 0 : pass); wallMat.uniforms.t.value = S.t;
   // 高度：只升不降（雲牆才會回低空）。低於區段下限→快追；區段內→慢慢逼近上限；待命在 10–14 km 間緩慢起伏
-  if (S.wall < 0 || S.wall > 0.55) {
+  if (S.swap < 0 || S.swap > 1.1) {
     let tgt = st.h1, tc = st.tc / P.tscale;
     if (S.h < st.h0 - 0.5) { tgt = st.h0; tc = Math.max(4 / P.tscale, (st.h0 - S.h) / 12 / P.tscale); }
     if (stateName === 'idle') tgt = 3 + 0.5 * Math.sin(S.t / 45);
@@ -374,7 +418,7 @@ function step(dt) {
   if (stateName === 'waiting' && S.speed < 3 && S.flash < 1.2) S.flash += dt;
   // 對向下降艙：等你時必來（停在上方）；30 km 以上偶發交會
   S.otherCool -= dt;
-  if (S.otherY > 9e4 && S.otherCool <= 0 && S.h > 20 && S.wall < 0 && (stateName === 'waiting' ? S.speed < 3 : Math.random() < dt / 70)) S.otherY = 2600;
+  if (S.otherY > 9e4 && S.otherCool <= 0 && S.h > 20 && S.swap < 0 && (stateName === 'waiting' ? S.speed < 3 : Math.random() < dt / 70)) S.otherY = 2600;
   if (S.otherY < 9e4) {
     // 等你：對向艙滑下來、停在上方 70 m（x04 的構圖）；離開等你後繼續往下開走
     const park = stateName === 'waiting';
@@ -383,6 +427,7 @@ function step(dt) {
     if (S.otherY < -900) { S.otherY = 1e5; S.otherCool = stateName === 'waiting' ? 1e9 : 60; }
   }
   if (stateName !== 'waiting' && S.otherCool > 1e8) S.otherCool = 30;
+  S.lon += dt * (0.004 + 0.4 * ss(S.h, 15, 150));   // 度／秒：越高地球轉越快
   S.t += dt;
 }
 function applyLook() {
@@ -412,6 +457,7 @@ function applyLook() {
     wisps.instanceMatrix.needsUpdate = true;
   }
   other.visible = S.otherY < 9e4; other.position.y = S.otherY;
+  capsule.position.y = S.capOff; snapMat.opacity = S.snap;
   // 速度線
   const dv = THREE.MathUtils.smoothstep(S.speed, 120, 400);
   dust.visible = dv > 0.01; dustMat.opacity = 0.22 * dv;
