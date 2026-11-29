@@ -14,6 +14,10 @@ class H(SimpleHTTPRequestHandler):
     def __init__(self, *a, **k):
         super().__init__(*a, directory=ROOT, **k)
 
+    def end_headers(self):
+        self.send_header('Cache-Control', 'no-store')
+        super().end_headers()
+
     def do_PUT(self):
         m = re.fullmatch(r'/_save/([\w\-]+\.(png|jpg))', self.path)
         if not m:

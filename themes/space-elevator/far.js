@@ -44,7 +44,7 @@ export function makeFar({ ids, sunDir, camPos, tex }) {
       dB: { value: new THREE.Vector4(90 * D2R, 180 * D2R, 5 * D2R, 50 * D2R) }, // 細節圖範圍：經度 0–1、緯度 0–1
     },
     vertexShader: VS,
-    fragmentShader: `${FS_HEAD}${ATMO}
+    fragmentShader: `${FS_HEAD}${ATMO}${NOISE}
       uniform sampler2D dayG, dayD, nightG, nightD; uniform vec4 dB;
       void main(){
 #include <logdepthbuf_fragment>
@@ -65,9 +65,14 @@ export function makeFar({ ids, sunDir, camPos, tex }) {
         float graze=1.-max(dot(N,V),0.);
         float haze=pow(graze,2.6)*0.8+0.06+air*(0.12+0.5*pow(graze,1.3));
         c=mix(c, HAZE*(0.25+0.9*dif), clamp(haze,0.,1.));
+        c+=vec3(0.35,0.7,1.0)*pow(graze,9.)*(0.9-air*0.6)*(0.3+0.7*dif);
         // 夜：日面壓暗、城市燈（暖黃）浮出來；大氣邊緣留一點藍
-        float L=clamp((dot(lit,vec3(.33))-0.07)*1.5,0.,1.);
-        vec3 nc=col*0.02+vec3(1.0,0.6,0.26)*pow(L,1.8)*0.9+HAZE*pow(graze,3.)*0.12;
+        // 只留亮的核心（城市），中間調壓下去才不會糊成一整片；飽和橘、不過曝（過曝經色調映射會變米白）
+        float L=clamp((dot(lit,vec3(.33))-0.06)*1.3,0.,1.);
+        // 貼圖亮區是一整片（3 km／像素）：用 1–3 km 的細雜訊拆成一點點燈群；離太遠（一像素好幾公里）就淡回平均，免得閃
+        float gr=vn(vO*0.35)*0.6+vn(vO*1.1)*0.4, fwo=length(fwidth(vO));
+        float spk=mix(0.45, smoothstep(0.45,0.8,gr), 1.-smoothstep(1.5,5.,fwo));
+        vec3 nc=col*0.02+vec3(1.0,0.46,0.13)*(pow(L,3.)*0.18+pow(L,2.2)*spk*0.75)+HAZE*pow(graze,3.)*0.12;
         c=mix(c, nc, night);
         gl_FragColor=vec4(c,1.);
 ${FS_OUT}
@@ -95,10 +100,11 @@ ${FS_OUT}
         // 大氣邊緣：一條亮線＋往上散開的藍；太陽那側帶金（晨昏線）
         vec2 dh=normalize(d.xz+1e-5), sh2=normalize(sunDir.xz+1e-5);
         float side=pow(max(dot(dh,sh2),0.),2.);
-        vec3 gc=mix(HAZE, vec3(1.0,0.55,0.22)*1.3, gold*side);
+        // x04：地平線上一條粗的亮青藍光帶（白芯），金色只在太陽那側淡淡帶一點
+        vec3 gc=mix(vec3(0.30,0.66,1.0), vec3(1.0,0.62,0.30), gold*side*0.35);
         float ee=max(e,0.);
-        float glow=(exp(-ee*30.)*1.3+exp(-ee*160.)*1.2)*(1.-air*0.6);
-        c+=gc*glow;
+        float glow=(exp(-ee*18.)*0.9+exp(-ee*60.)*1.3)*(1.-air*0.6);
+        c+=gc*glow+vec3(0.75,0.9,1.0)*exp(-ee*220.)*1.4*(1.-air*0.7);
         float s=pow(max(dot(d,sunDir),0.),400.)*4.+pow(max(dot(d,sunDir),0.),24.)*0.05;
         c+=vec3(1.,.85,.6)*s*(1.-night*0.8);
         c*=1.-night*0.93;
@@ -116,29 +122,58 @@ ${FS_OUT}
   const sky = new THREE.Mesh(new THREE.SphereGeometry(20000, 64, 32), skyMat);
   sky.renderOrder = -10; sky.frustumCulled = false; sky.visible = !ids;
 
-  // ---------- 雲殼（低空雲海，從高處看是一層貼地的雲） ----------
+  // ---------- 雲殼（低空雲海，從高處看是一層貼地的積雲田） ----------
+  // 覆蓋率：大尺度 fbm（哪裡有雲）；形狀與立體：多層 Worley 圓丘（積雲一球一球）當高度場，
+  // 用數值梯度算法線、跟低角度太陽打光（亮頂、藍灰底、逆光金邊）。小層依像素大小淡出（不閃、省效能）。
   const cloudMat = new THREE.ShaderMaterial({
     transparent: !ids, depthWrite: false,
-    uniforms: { ...common, cov: { value: 0.48 }, freq: { value: 0.017 } },
+    uniforms: { ...common, cov: { value: 0.48 }, freq: { value: 0.017 }, gold: U.gold },
     vertexShader: VS,
     fragmentShader: `${FS_HEAD}${ATMO}${NOISE}
-      uniform float cov, freq;
-      float det(vec3 q){ return (fbm(q*7.)-0.5)*0.3+(fbm(q*19.)-0.5)*0.12; }   // 低空才看得到的小尺度雲頂起伏
+      uniform float cov, freq, gold;
+      vec2 hh2(vec2 p){ vec3 p3=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973)); p3+=dot(p3,p3.yzx+33.33); return fract((p3.xx+p3.yz)*p3.zy); }
+      float wor(vec2 x){ vec2 i=floor(x), f=fract(x); float acc=0.;   // 平滑 F1：圓丘之間是圓滑的谷，不出折線
+        for(int y=-1;y<=1;y++) for(int k=-1;k<=1;k++){ vec2 g=vec2(k,y);
+          vec2 r=g+hh2(i+g)*0.8+0.1-f; acc+=exp(-7.*dot(r,r)*(1.5+1.5*hh2(i+g+17.3).x)); }   // 每顆大小不同
+        return -log(max(acc,1e-6))/7.; }
+      // 高度（km）：每層一顆顆半球，cell 越小越淡出
+      float puffs(vec2 x, float fw){ float h=0., s=1./12., a=0.55;
+        for(int i=0;i<5;i++){ float fade=1.-smoothstep(.18,.45,fw*s); if(fade<=0.) break;
+          float b=max(0.,1.-wor(x*s+float(i)*7.31)); h+=a*fade*sqrt(b)*smoothstep(0.,0.25,b)/s; s*=2.7; a*=0.7; }  // 圓頂、邊緣斜率有限（不出折線）
+        return h; }
       void main(){
 #include <logdepthbuf_fragment>
         vec3 p=vW*freq+vec3(time*0.004,time*0.0015,time*0.003); p+=vec3(fbm(p*0.7), fbm(p*0.7+5.2), fbm(p*0.7+9.1))*0.55; // 拉一點流線
-        float n=fbm(p)+air*det(p);
+        float n=fbm(p);
         n+=air*0.14*(1.-smoothstep(60.,500.,length(vW.xz)));   // 低空：腳下一定是雲海（月台在雲上）
-        float a=smoothstep(1.0-cov, 1.0-cov+0.07, n);
+        vec2 x=vW.xz+vec2(time*0.004,time*0.003)/freq;
+        float fw=max(length(fwidth(vW.xz)),1e-3);
+        float H=puffs(x,fw);
+        float Hn=H/7.;                                          // 約 0–1
+        float thr=1.0-cov;
+        float D=n+0.11*(Hn-0.35);
+        float a=smoothstep(thr, thr+0.05, D);
         if(ids>0.5){ if(a<0.5) discard; gl_FragColor=vec4(0,1,0,1); return; }
+        if(a<0.003) discard;
         vec3 N=normalize(vW+vec3(0.,${R}.,0.)); vec3 V=normalize(camPos-vW);
         float dif=max(dot(N,sunDir),0.);
-        // 假立體：往太陽方向（切平面）偏一點再取一次，前面比較厚＝背光面
+        // 圓丘法線（切平面近似成世界 xz）
+        float e=max(fw*1.2,0.04);
+        float gx=(puffs(x+vec2(e,0.),fw)-H)/e, gz=(puffs(x+vec2(0.,e),fw)-H)/e;
+        float edge=smoothstep(thr, thr+0.3, D);                // 雲塊內部厚、邊緣薄
+        vec3 nn=normalize(N*1.0-vec3(gx,0.,gz)*(0.8+0.7*edge));
+        float ld=dot(nn,sunDir);
+        float lit=smoothstep(-0.2,0.6,ld);
+        // 大尺度假立體：往太陽方向偏一點再取一次覆蓋率
         vec3 st=normalize(sunDir-N*dot(sunDir,N));
-        vec3 ps=(vW+st*mix(2.2,0.9,air))*freq + (p-vW*freq); float ns=fbm(ps)+air*det(ps);
-        float shade=clamp(0.5+(n-ns)*(5.0+air*16.),0.,1.);
-        float thick=smoothstep(1.0-cov, 1.0-cov+0.3, n);
-        vec3 c=mix(vec3(0.42,0.52,0.75), vec3(1.0,0.95,0.86), shade*0.75+thick*0.25)*(0.12+1.3*dif+air*0.45);
+        vec3 ps=(vW+st*1.6)*freq+(p-vW*freq); float ns=fbm(ps);
+        float macro=clamp(0.5+(n-ns)*6.,0.,1.);
+        float ao=mix(0.5,1.,smoothstep(0.05,0.6,Hn))*mix(0.78,1.,edge);
+        vec3 shadowC=vec3(0.30,0.40,0.66), litC=vec3(1.0,0.97,0.92);
+        vec3 c=mix(shadowC, litC, lit*(0.65+0.35*macro))*ao;
+        c+=vec3(1.0,0.72,0.42)*pow(clamp(ld,0.,1.),5.)*(0.22+0.35*gold);   // 太陽那面的暖光
+        c=mix(c, litC*0.9, (1.-edge)*0.25);                    // 薄邊透光
+        c*=0.16+1.25*dif+air*0.35;
         float graze=1.-max(dot(N,V),0.);
         c=mix(c, HAZE*(0.3+0.9*dif), pow(graze,2.5)*0.7+air*0.12*pow(graze,1.5));
         c*=mix(vec3(1.), vec3(.07,.09,.15), night);
@@ -186,7 +221,7 @@ ${FS_OUT}
         float A=1.-T;
         if(ids>0.5){ if(A<0.5) discard; gl_FragColor=vec4(0,1,0,1); return; }
         if(A<0.004) discard;
-        vec3 cc=C/max(A,1e-3); cc=mix(cc, vec3(.10,.13,.22)*dot(cc,vec3(.33)), night*0.85);
+        vec3 cc=C/max(A,1e-3); cc=mix(cc, vec3(.07,.09,.16)*dot(cc,vec3(.33)), night*0.95);   // 夜：跟雲殼同一個暗度
         gl_FragColor=vec4(cc, A);
 ${FS_OUT}
       }`,

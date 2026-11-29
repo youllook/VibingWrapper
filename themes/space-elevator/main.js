@@ -18,7 +18,7 @@ export const PARAMS = {
   // far 相機（公里／度）；alt 由狀態驅動（?alt= 固定）
   alt: num('alt', 150), pitch: num('pitch', -13.375), froll: num('froll', 1.5), ffov: num('ffov', 80),
   // 雲：雲海在 7 km（待命 12 km 剛好在雲頂上方巡航）
-  cloudAlt: num('cloudAlt', 7), cov: num('cov', 0.46), cfreq: num('cfreq', 0.035),
+  cloudAlt: num('cloudAlt', 7), cov: num('cov', 0.46), cfreq: num('cfreq', 0.017),
   bankAz: num('bankAz', -55), bankDist: num('bankDist', 150), bankH: num('bankH', 75), bankR: num('bankR', 60),
   // 地球：鏡頭正下方的經緯度與鏡頭朝向（0＝北）；太陽相對 far 鏡頭的方位／仰角
   lat0: num('lat0', 24), lon0: num('lon0', 124.5), heading: num('heading', 255),
@@ -101,27 +101,36 @@ const DUST = Array.from({ length: N_DUST }, () => {
 });
 if (!IDS && !GRAY) near.add(dust);
 
-// 導軌燈：每節夾具兩盞琥珀燈（兩條導軌各一），速度快時沿導軌拉長成光條
-const N_CLAMP = 160;
-const lampCore = new THREE.InstancedMesh(new THREE.SphereGeometry(0.16, 10, 8),
-  new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.62, 0.22).multiplyScalar(3), toneMapped: false }), N_CLAMP * 2);
+// 導軌燈：x04 的琥珀長光條，嵌在兩條導軌朝鏡頭那側；每節 2 條。速度快時再拉長（動態模糊）
+// 光暈不用球（球跟導軌相交會切出圓圈邊），改成沿光條的柔光貼片：頂點在視空間沿線段展開，片段算到線段的距離
+const N_CLAMP = 160, LAMP_PER = 2, N_LAMP = N_CLAMP * LAMP_PER * 2, LAMP_LEN = 1.8;
+const lampCore = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.075, 1, 4, 10),
+  new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.5, 0.12).multiplyScalar(1.6), toneMapped: false }), N_LAMP);
 const haloMat = new THREE.ShaderMaterial({
-  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-  uniforms: { gain: { value: 1 } },
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+  uniforms: { gain: { value: 1 }, w: { value: 0.42 } },
   vertexShader: `#include <common>
 #include <logdepthbuf_pars_vertex>
-varying vec3 vN; varying vec3 vV;
-void main(){ vec4 mv=modelViewMatrix*instanceMatrix*vec4(position,1.); vN=normalize(normalMatrix*mat3(instanceMatrix)*normal); vV=normalize(-mv.xyz); gl_Position=projectionMatrix*mv;
+uniform float w; varying vec2 vSeg; varying float vLen;
+void main(){
+  vec4 c4=modelViewMatrix*instanceMatrix*vec4(0.,0.,0.,1.);
+  vec3 ax=(modelViewMatrix*instanceMatrix*vec4(0.,1.,0.,0.)).xyz; float len=length(ax); vec3 dir=ax/len;
+  vec3 A=c4.xyz-ax*.5; vec3 side=normalize(cross(dir, normalize(c4.xyz)));
+  float t=(position.y+.5)*(len+2.*w)-w, s=position.x*2.*w;  // 沿線（m）、橫向（m）
+  vec3 p=A+dir*t+side*s; p-=normalize(p)*0.6;               // 往鏡頭拉一點：不跟導軌相交
+  vSeg=vec2(t,s); vLen=len; gl_Position=projectionMatrix*vec4(p,1.);
 #include <logdepthbuf_vertex>
 }`,
   fragmentShader: `#include <common>
 #include <logdepthbuf_pars_fragment>
-uniform float gain; varying vec3 vN; varying vec3 vV;
+uniform float gain, w; varying vec2 vSeg; varying float vLen;
 void main(){
 #include <logdepthbuf_fragment>
-  float f=pow(max(abs(dot(normalize(vN),normalize(vV))),0.),5.); gl_FragColor=vec4(vec3(1.,.55,.18)*f*gain,1.); }`,
+  float d=length(vec2(vSeg.y, max(0., max(-vSeg.x, vSeg.x-vLen))))/w;
+  float f=exp(-d*d*3.5)+0.35*exp(-d*d*0.9)*(1.-d);
+  gl_FragColor=vec4(vec3(1.,.55,.18)*max(f,0.)*gain,1.); }`,
 });
-const lampHalo = new THREE.InstancedMesh(new THREE.SphereGeometry(0.75, 14, 10), haloMat, N_CLAMP * 2);
+const lampHalo = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), haloMat, N_LAMP);
 for (const m of [lampCore, lampHalo]) { m.frustumCulled = false; if (!IDS && !GRAY) near.add(m); }
 
 // 穿雲：低空時一團團雲氣從艙旁往下掠過（公告板，程式雜訊）
@@ -215,14 +224,16 @@ function placeClamps(climb, streak = lastStreak) {
     }
     im.instanceMatrix.needsUpdate = true;
   }
-  lastStreak = streak; const sy = 1 + streak / 0.32;
+  lastStreak = streak; const len = LAMP_LEN + Math.min(streak, 4.5); // 間距 10 m：拉長也要留縫，才看得出一條條
   for (let i = 0; i < N_CLAMP; i++) {
-    const y = clampY(i, off) + 0.9 + streak * 0.5;   // 燈在夾具上方一點；光條往上拖（看起來往下流）
-    for (let k = 0; k < 2; k++) {
-      _m.makeTranslation((k ? 1 : -1) * RAIL_X, y, 0.42).multiply(_s.makeScale(1, sy, 1));
-      lampCore.setMatrixAt(i * 2 + k, _m);
-      _m.makeTranslation((k ? 1 : -1) * RAIL_X, y, 0.42).multiply(_s.makeScale(1, 1 + streak / 2.2, 1));
-      lampHalo.setMatrixAt(i * 2 + k, _m);
+    for (let j = 0; j < LAMP_PER; j++) {
+      // 兩節夾具之間等距（避開夾具）；光條往上拖（看起來往下流）
+      const y = clampY(i, off) + (j + 0.5) * (clampY(i + 1, off) - clampY(i, off)) / LAMP_PER + (len - LAMP_LEN) * 0.5;
+      for (let k = 0; k < 2; k++) {
+        const n = (i * LAMP_PER + j) * 2 + k;
+        _m.makeTranslation((k ? 1 : -1) * RAIL_X, y, 0.31).multiply(_s.makeScale(1, len, 1));
+        lampCore.setMatrixAt(n, _m); lampHalo.setMatrixAt(n, _m);
+      }
     }
   }
   lampCore.instanceMatrix.needsUpdate = lampHalo.instanceMatrix.needsUpdate = true;
@@ -252,7 +263,8 @@ function applyFar() {
   farCam.rotation.set(P.pitch * D2R, 0, P.froll * D2R, 'YXZ');
   farCam.fov = P.ffov; farCam.updateProjectionMatrix(); farCam.updateMatrixWorld();
   cloudShell.scale.setScalar((R + P.cloudAlt) / (R + 8));
-  cloudMat.uniforms.cov.value = P.cov + 0.3 * (FIXALT && IDS ? 0 : Math.exp(-Math.max(0, P.alt - 8) / 22)); // 低空＝雲海 cloudMat.uniforms.freq.value = P.cfreq;
+  cloudMat.uniforms.cov.value = P.cov + 0.3 * (FIXALT && IDS ? 0 : Math.exp(-Math.max(0, P.alt - 8) / 22)); // 低空＝雲海
+  cloudMat.uniforms.freq.value = P.cfreq;
   orientEarth(earth, P.lat0, P.lon0, P.heading);
   camPos.copy(farCam.position); sky.position.copy(camPos);
   F.skyMat.uniforms.dip.value = Math.acos(R / (R + P.alt));
@@ -330,7 +342,7 @@ function step(dt) {
   // 雲牆進行中
   if (S.wall >= 0) {
     S.wall += dt;
-    if (S.wall >= 0.55 && S.wallTo) { S.h = S.wallTo; S.wallTo = 0; S.speed = Math.max(S.speed, 60); }
+    if (S.wall >= 0.55 && S.wallTo) { S.h = S.wallTo; S.wallTo = 0; S.speed = Math.max(S.speed, 60); S.otherY = 1e5; S.otherCool = 30; }
     if (S.wall >= 1.6) S.wall = -1;
   }
   const w = S.wall < 0 ? 0 : S.wall < 0.55 ? THREE.MathUtils.smoothstep(S.wall, 0, 0.55) : 1 - THREE.MathUtils.smoothstep(S.wall, 0.75, 1.6);
@@ -354,11 +366,14 @@ function step(dt) {
   S.night += (clockNight - S.night) * k;
   // 等你：到站（速度掉下來）後艙燈閃一下
   if (stateName === 'waiting' && S.speed < 3 && S.flash < 1.2) S.flash += dt;
-  // 對向下降艙：等你時到站 5 秒後必來一次；30 km 以上偶發
+  // 對向下降艙：等你時必來（停在上方）；30 km 以上偶發交會
   S.otherCool -= dt;
   if (S.otherY > 9e4 && S.otherCool <= 0 && S.h > 30 && S.wall < 0 && (stateName === 'waiting' ? S.speed < 3 : Math.random() < dt / 70)) S.otherY = 2600;
   if (S.otherY < 9e4) {
-    S.otherY -= dt * (180 + S.speed);
+    // 等你：對向艙滑下來、停在上方 70 m（x04 的構圖）；離開等你後繼續往下開走
+    const park = stateName === 'waiting';
+    const v = park ? Math.min(180, 15 + (S.otherY - 70) * 0.9) : 180 + S.speed;
+    S.otherY = park ? Math.max(70, S.otherY - dt * v) : S.otherY - dt * v;
     if (S.otherY < -900) { S.otherY = 1e5; S.otherCool = stateName === 'waiting' ? 1e9 : 60; }
   }
   if (stateName !== 'waiting' && S.otherCool > 1e8) S.otherCool = 30;
@@ -375,8 +390,8 @@ function applyLook() {
   nsun.intensity = 3.2 * (1 - 0.85 * nt);
   if (near.environment) near.environmentIntensity = 0.9 * (1 - 0.7 * nt);
   const lamp = S.lamp * (1 + 0.6 * nt);
-  lampCore.material.color.setRGB(1, 0.62, 0.22).multiplyScalar(3 * lamp);
-  haloMat.uniforms.gain.value = 0.55 * lamp / (1 + Math.min(S.speed, 400) / 200); // 光條拉長時亮度攤開
+  lampCore.material.color.setRGB(1, 0.5, 0.12).multiplyScalar(1.6 * Math.min(lamp, 1.3));
+  haloMat.uniforms.gain.value = 0.65 * Math.min(lamp, 1.15);
   const fl = S.flash > 0 && S.flash < 1.2 ? Math.max(0, Math.sin(S.flash / 1.2 * Math.PI * 3)) : 0;
   capLamp.intensity = (S.lamp * 6 + fl * 120) * (0.4 + 0.6 * nt);
   // 穿雲：12 km 附近最多（雲頂），18 km 以上沒了
@@ -398,7 +413,8 @@ function applyLook() {
     const len = 2 + streakOf(S.speed) * 1.5;
     for (let i = 0; i < N_DUST; i++) {
       const o = DUST[i]; const y = ((o.y0 - climb * 1.0) % 400 + 400) % 400 - 60;
-      _m.makeTranslation(o.x, y, o.z).multiply(_s.makeScale(1, len, 1)); dust.setMatrixAt(i, _m);
+      const nearCamDust = Math.hypot(o.x - nearCam.position.x, o.z - nearCam.position.z) < 8;   // 貼著鏡頭的會變成一條粗白棒
+      _m.makeTranslation(o.x, y, o.z).multiply(_s.makeScale(1, nearCamDust ? 0 : len, 1)); dust.setMatrixAt(i, _m);
     }
     dust.instanceMatrix.needsUpdate = true;
   }
