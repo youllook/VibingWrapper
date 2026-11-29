@@ -42,7 +42,7 @@ export function makeFar({ ids, sunDir, camPos, tex }) {
         return vec2((lon+PI)/(2.*PI), 0.5+lat/PI); }
       // 雲量：衛星雲圖決定哪裡有雲（鋒面、漩渦），程式 fbm 只加一點邊緣變化；低空腳下補滿（月台在雲上）
       float cover(vec3 w, vec3 p){ float t=texture2D(cloudT, llUV(w)).r;
-        return 0.22+t*0.8+(fbm(p)-0.5)*0.2+(fbm(p*vec3(5.,5.,2.))-0.5)*0.14+air*0.14*(1.-smoothstep(60.,500.,length(w.xz))); }`;
+        return 0.22+t*0.8+(fbm(p)-0.5)*0.2+(fbm(p*vec3(5.,5.,2.))-0.5)*0.14; }`;
   const common = { ids: { value: ids ? 1 : 0 }, sunDir: { value: sunDir }, camPos: { value: camPos }, night: U.night, air: U.air, time: U.time };
 
   // ---------- 地球 ----------
@@ -76,7 +76,10 @@ export function makeFar({ ids, sunDir, camPos, tex }) {
         vec3 c=col*(0.04+1.7*dif)+col*vec3(1.,.55,.3)*0.25*term*(1.-term)*4.*(1.-water);
         float cs=smoothstep(1.-cov, 1.-cov+0.12, cloudN(vW+sunDir*cAlt/max(dot(N,sunDir),0.25)));
         c*=1.-0.55*cs*(1.-air*0.6);                                            // 雲影
-        vec3 Hh=normalize(sunDir+V); float nh=max(dot(N,Hh),0.);
+        vec3 Nw=N;
+        if(air>0.05 && water>0.1){ vec3 q=vO*6.; float w0=vn(q), wx=vn(q+vec3(.15,0.,0.)), wz=vn(q+vec3(0.,0.,.15));
+          Nw=normalize(N+vec3(wx-w0,0.,wz-w0)*1.2*air); }                        // 低空看得到浪（約 150 m 級）
+        vec3 Hh=normalize(sunDir+V); float nh=max(dot(Nw,Hh),0.);
         float spec=(pow(nh,300.)*3.+pow(nh,60.)*0.9+pow(nh,10.)*0.12)*water*dif*(1.-0.8*cs);
         c+=vec3(1.0,0.9,0.75)*spec;
         float graze=1.-max(dot(N,V),0.);
@@ -111,9 +114,9 @@ ${FS_OUT}
 #include <logdepthbuf_fragment>
         vec3 d=normalize(vW-camPos);
         float e=d.y+sin(dip);                 // 相對地平線的仰角
-        float t=clamp(e/mix(0.55,1.1,air),0.,1.);
-        vec3 hor=mix(vec3(0.03,0.16,0.62), vec3(0.50,0.70,0.98), air);
-        vec3 zen=mix(vec3(0.003,0.008,0.04), vec3(0.08,0.30,0.82), air);
+        float t=clamp(e/mix(0.18,1.1,air),0.,1.);
+        vec3 hor=mix(vec3(0.005,0.02,0.08), vec3(0.55,0.74,0.98), air);
+        vec3 zen=mix(vec3(0.0,0.0,0.004), vec3(0.10,0.34,0.85), air);
         vec3 c=mix(hor, zen, pow(t,0.5));
         // 大氣邊緣：一條亮線＋往上散開的藍；太陽那側帶金（晨昏線）
         vec2 dh=normalize(d.xz+1e-5), sh2=normalize(sunDir.xz+1e-5);
@@ -144,11 +147,11 @@ ${FS_OUT}
   // 覆蓋率：大尺度 fbm（哪裡有雲）；形狀與立體：多層 Worley 圓丘（積雲一球一球）當高度場，
   // 用數值梯度算法線、跟低角度太陽打光（亮頂、藍灰底、逆光金邊）。小層依像素大小淡出（不閃、省效能）。
   const cloudMat = new THREE.ShaderMaterial({
-    transparent: !ids, depthWrite: false,
-    uniforms: { ...common, cov: CL.cov, freq: CL.freq, gold: U.gold, cloudT: CL.cloudT, eInv: CL.eInv },
+    transparent: !ids, depthWrite: false, side: THREE.DoubleSide,   // 雲層底下也看得到（從下面看）
+    uniforms: { ...common, cov: CL.cov, freq: CL.freq, gold: U.gold, cloudT: CL.cloudT, eInv: CL.eInv, cAlt: CL.cAlt },
     vertexShader: VS,
     fragmentShader: `${FS_HEAD}${ATMO}${NOISE}${COVER}
-      uniform float cov, freq, gold;
+      uniform float cov, freq, gold, cAlt;
       vec2 hh2(vec2 p){ vec3 p3=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973)); p3+=dot(p3,p3.yzx+33.33); return fract((p3.xx+p3.yz)*p3.zy); }
       float wor(vec2 x){ vec2 i=floor(x), f=fract(x); float acc=0.;   // 平滑 F1：圓丘之間是圓滑的谷，不出折線
         for(int y=-1;y<=1;y++) for(int k=-1;k<=1;k++){ vec2 g=vec2(k,y);
@@ -168,7 +171,12 @@ ${FS_OUT}
         float H=puffs(x,fw);
         float Hn=H/7.;                                          // 約 0–1
         float thr=1.0-cov;
-        float D=n+0.08*(Hn-0.35)*smoothstep(thr, thr+0.3, n);   // 只有厚雲的邊緣跟著圓丘走；薄雲邊緣是平滑的
+        // 雲層底下：衛星雲圖太粗（10 km／像素），改用 5 km 級的積雲田＋強圓丘邊，留藍天縫
+        float camAlt=length(camPos+vec3(0.,${R}.,0.))-${R}.;
+        bool under=camAlt<cAlt;
+        float lowM=under?1.:1.-smoothstep(cAlt+2.,cAlt+30.,camAlt);   // 雲層附近（上下）都用積雲田；越高越換成衛星雲圖
+        n=mix(n, 0.3*n+0.8*fbm(vec3(x.x,0.,x.y)*0.2), lowM); thr=mix(thr, 0.66, lowM);
+        float D=n+mix(0.08,0.2,lowM)*(Hn-0.35)*mix(smoothstep(thr, thr+0.3, n),1.,lowM);   // 只有厚雲的邊緣跟著圓丘走；薄雲邊緣是平滑的
         float a=smoothstep(thr-0.06, thr+0.22, D);   // 軟：衛星雲圖的薄雲半透明、看得到鋒面紋理
         if(ids>0.5){ if(a<0.5) discard; gl_FragColor=vec4(0,1,0,1); return; }
         if(a<0.003) discard;
@@ -193,6 +201,12 @@ ${FS_OUT}
         c*=0.16+1.25*dif+air*0.35;
         float graze=1.-max(dot(N,V),0.);
         c=mix(c, HAZE*(0.3+0.9*dif), pow(graze,2.5)*0.7+air*0.12*pow(graze,1.5));
+        // 從雲層底下看：雲底灰藍、厚的地方暗、薄邊被陽光透亮；越遠越融進地平線的天色
+        if(under){
+          float dv=abs(dot(N,V));
+          c=mix(vec3(0.66,0.71,0.80), vec3(1.0,0.99,0.97), (1.-edge)*0.8+0.15*macro)*mix(1.,0.82,Hn*edge)*(0.6+0.6*dif);
+          c=mix(c, vec3(0.66,0.78,0.95)*(0.5+0.6*dif), pow(1.-dv,6.)*0.85);
+        }
         c*=mix(vec3(1.), vec3(.07,.09,.15), night);
         gl_FragColor=vec4(c, a*0.97);
 ${FS_OUT}

@@ -17,8 +17,8 @@ export const PARAMS = {
   capSpin: num('capSpin', 0), capTip: num('capTip', 0), // 艙繞導軌轉幾度、前窗朝下（0）或朝上（180）
   // far 相機（公里／度）；alt 由狀態驅動（?alt= 固定）
   alt: num('alt', 150), pitch: num('pitch', -13.375), froll: num('froll', 1.5), ffov: num('ffov', 80),
-  // 雲：雲海在 7 km（待命 12 km 剛好在雲頂上方巡航）
-  cloudAlt: num('cloudAlt', 7), cov: num('cov', 0.46), cfreq: num('cfreq', 0.017),
+  // 雲：雲層在 6 km。平常（待命／不在）在雲層底下 3 km：藍天、地平線、頭上是雲；開始思考就往上穿雲，出了雲層天就黑（氛圍優先）
+  cloudAlt: num('cloudAlt', 6), cov: num('cov', 0.46), cfreq: num('cfreq', 0.017),
   bankAz: num('bankAz', -55), bankDist: num('bankDist', 150), bankH: num('bankH', 75), bankR: num('bankR', 60),
   // 地球：鏡頭正下方的經緯度與鏡頭朝向（0＝北）；太陽相對 far 鏡頭的方位／仰角
   lat0: num('lat0', 24), lon0: num('lon0', 124.5), heading: num('heading', 255),
@@ -258,19 +258,22 @@ function applyCams() {
   nearCam.quaternion.setFromRotationMatrix(B.multiply(A.transpose()));
   applyFar();
 }
+// 大氣量：雲層以下＝1；穿出雲層後很快掉到 0（天轉黑）
+const airAt = (h) => Math.exp(-Math.max(0, h - P.cloudAlt) / 2);
 function applyFar() {
   farCam.position.set(0, P.alt, 0);
-  farCam.rotation.set(P.pitch * D2R, 0, P.froll * D2R, 'YXZ');
+  const lowA = FIXALT && IDS ? 0 : airAt(P.alt);   // 雲層底下抬頭看：天空多、海少
+  farCam.rotation.set((P.pitch + (4 - P.pitch) * lowA) * D2R, 0, P.froll * D2R, 'YXZ');
   farCam.fov = P.ffov; farCam.updateProjectionMatrix(); farCam.updateMatrixWorld();
   cloudShell.scale.setScalar((R + P.cloudAlt) / (R + 8));
-  cloudMat.uniforms.cov.value = P.cov + 0.3 * (FIXALT && IDS ? 0 : Math.exp(-Math.max(0, P.alt - 8) / 22)); // 低空＝雲海
+  cloudMat.uniforms.cov.value = P.cov + 0.08 * (FIXALT && IDS ? 0 : airAt(P.alt));
   cloudMat.uniforms.freq.value = P.cfreq;
   F.earthMat.uniforms.cAlt.value = P.cloudAlt;
   orientEarth(earth, P.lat0, P.lon0, P.heading);
   earth.updateMatrix(); F.CL.eInv.value.setFromMatrix4(earth.matrix).transpose();   // 只有旋轉：轉置＝反矩陣
   camPos.copy(farCam.position); sky.position.copy(camPos);
   F.skyMat.uniforms.dip.value = Math.acos(R / (R + P.alt));
-  U.air.value = FIXALT && IDS ? 0 : Math.exp(-Math.max(0, P.alt - 8) / 22);
+  U.air.value = FIXALT && IDS ? 0 : airAt(P.alt);
   // 太陽：相對 far 鏡頭的方位（右為正）／仰角 → far 世界；near 用同一個「鏡頭空間方向」，兩邊打光一致
   const sa = P.sunAz * D2R, se = P.sunEl * D2R;
   const sView = new THREE.Vector3(Math.sin(sa) * Math.cos(se), Math.sin(se), -Math.cos(sa) * Math.cos(se));
@@ -304,9 +307,9 @@ function draw() {
 // ---------------- 狀態 × 高度 ----------------
 // h0–h1：這個狀態的高度區段（km）；tc：在區段內逼近上限的時間常數（s）；speed：導軌捲動速度（m/s，畫面感用，不是真實爬升率）
 const STATES = {
-  absent:    { h0: 8,   h1: 8,   tc: 8,   speed: 0,   lamp: 0.35, stars: 0 },
-  idle:      { h0: 10,  h1: 14,  tc: 40,  speed: 35,  lamp: 1.0,  stars: 0 },
-  thinking:  { h0: 14,  h1: 35,  tc: 80,  speed: 90,  lamp: 1.1,  stars: 0 },
+  absent:    { h0: 3,   h1: 3,   tc: 8,   speed: 0,   lamp: 0.35, stars: 0 },
+  idle:      { h0: 2.5, h1: 3.5, tc: 40,  speed: 35,  lamp: 1.0,  stars: 0 },
+  thinking:  { h0: 3.5, h1: 35,  tc: 80,  speed: 90,  lamp: 1.1,  stars: 0 },
   working:   { h0: 35,  h1: 120, tc: 110, speed: 420, lamp: 1.5,  stars: 0.25 },
   finishing: { h0: 120, h1: 150, tc: 14,  speed: 80,  lamp: 1.1,  stars: 0.8 },
   waiting:   { h0: 150, h1: 150, tc: 6,   speed: 0,   lamp: 0.9,  stars: 1 },
@@ -337,7 +340,7 @@ function step(dt) {
   if (stateName !== S.prev) {
     const fromHigh = S.h > 20;
     if ((stateName === 'idle' || stateName === 'absent') && fromHigh) startWall(st.h0);
-    else if ((stateName === 'thinking' || stateName === 'working') && S.prev === 'waiting' && fromHigh) startWall(12);
+    else if ((stateName === 'thinking' || stateName === 'working') && S.prev === 'waiting' && fromHigh) startWall(3);
     if (stateName === 'waiting') S.flash = 0; // 到站後閃
     S.prev = stateName;
   }
@@ -348,12 +351,13 @@ function step(dt) {
     if (S.wall >= 1.6) S.wall = -1;
   }
   const w = S.wall < 0 ? 0 : S.wall < 0.55 ? THREE.MathUtils.smoothstep(S.wall, 0, 0.55) : 1 - THREE.MathUtils.smoothstep(S.wall, 0.75, 1.6);
-  wallMat.uniforms.amt.value = w; wallMat.uniforms.t.value = S.t;
+  const pass = Math.exp(-Math.pow((S.h - P.cloudAlt) / 0.7, 2)) * 0.85;   // 穿過雲層那一下白茫茫（不跳高度）
+  wallMat.uniforms.amt.value = Math.max(w, IDS ? 0 : pass); wallMat.uniforms.t.value = S.t;
   // 高度：只升不降（雲牆才會回低空）。低於區段下限→快追；區段內→慢慢逼近上限；待命在 10–14 km 間緩慢起伏
   if (S.wall < 0 || S.wall > 0.55) {
     let tgt = st.h1, tc = st.tc / P.tscale;
     if (S.h < st.h0 - 0.5) { tgt = st.h0; tc = Math.max(4 / P.tscale, (st.h0 - S.h) / 12 / P.tscale); }
-    if (stateName === 'idle') tgt = 12 + 2 * Math.sin(S.t / 45);
+    if (stateName === 'idle') tgt = 3 + 0.5 * Math.sin(S.t / 45);
     const nh = S.h + (tgt - S.h) * (1 - Math.exp(-dt / tc));
     S.h = stateName === 'idle' || stateName === 'absent' ? (S.h > 20 ? S.h : nh) : Math.max(S.h, nh);
   }
@@ -362,15 +366,15 @@ function step(dt) {
   const k = 1 - Math.exp(-dt / 2.5);
   S.speed += (st.speed - S.speed) * (1 - Math.exp(-dt / (st.speed > S.speed ? 3 : 2)));
   S.lamp += (st.lamp - S.lamp) * k;
-  const high = THREE.MathUtils.smoothstep(S.h, 40, 140);
-  S.stars += (Math.max(st.stars, high * 0.5) * (S.h > 30 ? 1 : 0) + clockNight * 0.6 * high - S.stars) * k;
+  const high = THREE.MathUtils.smoothstep(S.h, 12, 80);
+  S.stars += (Math.max(st.stars, high * 0.5) * (S.h > 10 ? 1 : 0) + clockNight * 0.6 * high - S.stars) * k;
   S.gold += ((stateName === 'finishing' || stateName === 'waiting' ? 1 : 0.25) * high - S.gold) * (1 - Math.exp(-dt / 5));
   S.night += (clockNight - S.night) * k;
   // 等你：到站（速度掉下來）後艙燈閃一下
   if (stateName === 'waiting' && S.speed < 3 && S.flash < 1.2) S.flash += dt;
   // 對向下降艙：等你時必來（停在上方）；30 km 以上偶發交會
   S.otherCool -= dt;
-  if (S.otherY > 9e4 && S.otherCool <= 0 && S.h > 30 && S.wall < 0 && (stateName === 'waiting' ? S.speed < 3 : Math.random() < dt / 70)) S.otherY = 2600;
+  if (S.otherY > 9e4 && S.otherCool <= 0 && S.h > 20 && S.wall < 0 && (stateName === 'waiting' ? S.speed < 3 : Math.random() < dt / 70)) S.otherY = 2600;
   if (S.otherY < 9e4) {
     // 等你：對向艙滑下來、停在上方 70 m（x04 的構圖）；離開等你後繼續往下開走
     const park = stateName === 'waiting';
@@ -397,7 +401,7 @@ function applyLook() {
   const fl = S.flash > 0 && S.flash < 1.2 ? Math.max(0, Math.sin(S.flash / 1.2 * Math.PI * 3)) : 0;
   capLamp.intensity = (S.lamp * 6 + fl * 120) * (0.4 + 0.6 * nt);
   // 穿雲：12 km 附近最多（雲頂），18 km 以上沒了
-  const wa = 1 - THREE.MathUtils.smoothstep(S.h, 13, 18);
+  const ca = P.cloudAlt, wa = THREE.MathUtils.smoothstep(S.h, ca - 2.5, ca - 0.8) * (1 - THREE.MathUtils.smoothstep(S.h, ca + 1, ca + 3));
   wispMat.uniforms.amt.value = wa;
   wisps.visible = wa > 0.01;
   if (wisps.visible) {
