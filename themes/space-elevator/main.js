@@ -88,6 +88,10 @@ near.add(cable);
 const capsule = new THREE.Group();   // 主艙：長軸沿導軌，前窗朝下（看著地球）；外層 capsule 繞導軌（Y）轉，內層把 +X 對到 −Y
 const capInner = new THREE.Group(); capInner.rotation.z = -Math.PI / 2; capsule.add(capInner);
 near.add(capsule);
+const camBase = new THREE.Vector3();
+// 經過的導軌燈：兩盞琥珀點光跟著最近那一節燈往下掃過艙身（爬升的感覺）
+const passL = [-1, 1].map((k) => { const l = new THREE.PointLight(0xffa040, 0, 8, 2); l.userData.k = k; return l; });
+if (!IDS && !GRAY) near.add(...passL);
 const capLamp = new THREE.PointLight(0xffb060, 0, 40, 1.6); capLamp.position.set(0, -2, 3.2); capsule.add(capLamp); // 艙燈（等你時閃一下）
 const other = new THREE.Group();     // 對向下降艙：抱在左導軌外側、前窗朝下（頭先下），偶發從上方滑下來交會（藏在導軌後面看不到，所以不放 −Z）
 const otherInner = new THREE.Group(); otherInner.rotation.z = -Math.PI / 2; other.add(otherInner);
@@ -216,7 +220,7 @@ const ready = Promise.all([
 ]);
 
 // 夾具＋導軌燈沿導軌一節一節往下捲（無限：取 mod SEG）；streak＝光條長度（m）
-const _m = new THREE.Matrix4(), _r = new THREE.Matrix4().makeRotationX(Math.PI / 2), _s = new THREE.Matrix4();
+const _v = new THREE.Vector3(), _m = new THREE.Matrix4(), _r = new THREE.Matrix4().makeRotationX(Math.PI / 2), _s = new THREE.Matrix4();
 const clampY = (i, off) => off + (i - 8) * SEG * (1 + Math.max(0, i - 40) * 0.08); // 遠處拉開（看不出來，省數量）
 let lastStreak = 0;
 function placeClamps(climb, streak = lastStreak) {
@@ -261,6 +265,7 @@ function applyCams() {
   const A = frame(dVp, dC), B = frame(new THREE.Vector3(0, 1, 0), u);
   nearCam.quaternion.setFromRotationMatrix(B.multiply(A.transpose()));
   capsule.position.y = typeof S === 'undefined' ? 0 : S.capOff;   // 交棒時艙沿導軌滑（相機不跟）
+  camBase.copy(nearCam.position);
   applyFar();
 }
 // 大氣量：雲層以下＝1；穿出雲層後很快掉到 0（天轉黑）
@@ -373,7 +378,7 @@ const S = {   // 動態值（平滑後）
   wall: -1, wallTo: 0, prev: '', flash: 0, otherY: 1e5, otherCool: 20, t: 0,
   swap: -1, swapTo: 0, capOff: 0, snap: 0, lon: 0,
 };
-// 交棒（回低空）：現在這台艙沿導軌往上滑走（0–1.1 s）→ 換高度、舊遠景淡出（1.1–2.3 s）→ 新的一台從下面滑進來接（1.1–2.6 s）
+// 交棒（回低空）：現在這台艙沿導軌往上開走（0–3 s）→ 換高度、舊遠景淡出（3–4.2 s）→ 新的一台從下面滑進來接（3–5 s）
 // （原本是雲牆；2026-11-29 用戶改成換車比較順）
 function startWall(to) { if (S.swap < 0) { S.swap = 0; S.swapTo = to; } }
 function step(dt) {
@@ -388,20 +393,21 @@ function step(dt) {
   const ss = THREE.MathUtils.smoothstep;
   if (S.swap >= 0) {
     S.swap += dt;
-    if (S.swap >= 1.1 && S.swapTo) {
+    if (S.swap >= 3.0 && S.swapTo) {
       if (!IDS) takeSnap();
       S.h = S.swapTo; S.swapTo = 0; S.lon = 0; S.speed = Math.max(S.speed, 60); S.otherY = 1e5; S.otherCool = 30;
     }
     const a = S.swap;
-    S.capOff = a < 1.1 ? 80 * Math.pow(a / 1.1, 2.2) : -70 * Math.pow(1 - ss(a, 1.1, 2.6), 2);
-    S.snap = a < 1.1 ? 0 : 1 - ss(a, 1.1, 2.3);
-    if (a >= 2.6) { S.swap = -1; S.capOff = 0; S.snap = 0; }
+    // 舊艙 0–3 s 沿導軌加速往上開走（看得到它越縮越小、朝月球方向去）；3 s 換高度；3–4.2 s 舊遠景淡出；3–5 s 新艙從下面滑進來
+    S.capOff = a < 3.0 ? 600 * Math.pow(a / 3.0, 2.6) : -70 * Math.pow(1 - ss(a, 3.0, 5.0), 2);
+    S.snap = a < 3.0 ? 0 : 1 - ss(a, 3.0, 4.2);
+    if (a >= 5.0) { S.swap = -1; S.capOff = 0; S.snap = 0; }
   }
   const w = 0;
   const pass = Math.exp(-Math.pow((S.h - P.cloudAlt - 0.9) / 0.6, 2)) * 0.3;   // 穿過雲層那一下白茫茫（不跳高度）
   wallMat.uniforms.amt.value = Math.max(w, IDS ? 0 : pass); wallMat.uniforms.t.value = S.t;
   // 高度：只升不降（雲牆才會回低空）。低於區段下限→快追；區段內→慢慢逼近上限；待命在 10–14 km 間緩慢起伏
-  if (S.swap < 0 || S.swap > 1.1) {
+  if (S.swap < 0 || S.swap > 3.0) {
     let tgt = st.h1, tc = st.tc / P.tscale;
     if (S.h < st.h0 - 0.5) { tgt = st.h0; tc = Math.max(4 / P.tscale, (st.h0 - S.h) / 12 / P.tscale); }
     if (stateName === 'idle') tgt = 3 + 0.5 * Math.sin(S.t / 45);
@@ -460,7 +466,20 @@ function applyLook() {
     wisps.instanceMatrix.needsUpdate = true;
   }
   other.visible = S.otherY < 9e4; other.position.y = S.otherY;
-  capsule.position.y = S.capOff; snapMat.opacity = S.snap;
+  snapMat.opacity = S.snap;
+  // 艙不要死死定住：慢晃＋高速時細震；近景相機也慢慢飄（跟背景有視差）
+  const t = S.t, vib = THREE.MathUtils.smoothstep(S.speed, 60, 420), sp = P.capSpin * D2R;
+  capsule.rotation.set(0.006 * Math.sin(t * 0.71 + 1) + vib * 0.0025 * Math.sin(t * 31),
+    sp + 0.012 * Math.sin(t * 0.53) + 0.006 * Math.sin(t * 1.37) + vib * 0.003 * Math.sin(t * 23), 0.004 * Math.sin(t * 0.61 + 2));
+  capsule.position.set(Math.sin(sp) * 2.45 + 0.04 * Math.sin(t * 0.9), S.capOff + vib * 0.012 * Math.sin(t * 19), Math.cos(sp) * 2.45);
+  nearCam.position.copy(camBase).add(_v.set(0.10 * Math.sin(t * 0.31), 0.08 * Math.sin(t * 0.43 + 2) + vib * 0.01 * Math.sin(t * 17), 0.06 * Math.sin(t * 0.27 + 4)));
+  // 經過的導軌燈：最近一盞燈在艙旁的高度（每 10 m 一盞，往下流）
+  const ly = ((((-(climb % SEG)) + 5) % 10) + 15) % 10 - 5, lw = Math.pow(Math.cos(Math.PI * ly / 10), 2);
+  for (const l of passL) { l.position.set(l.userData.k * 1.9, ly, 3.0); l.intensity = 40 * lw * S.lamp * (0.6 + 0.8 * nt) * (S.speed > 1 ? 1 : 0.5); }
+  // 雲層底下：雲影一陣一陣掃過（太陽忽明忽暗）
+  const under = 1 - THREE.MathUtils.smoothstep(S.h, P.cloudAlt - 0.5, P.cloudAlt + 0.5);
+  const cs = 0.5 + 0.5 * Math.sin(t * 0.11) * Math.sin(t * 0.047 + 1.3);
+  nsun.intensity *= 1 - under * 0.45 * THREE.MathUtils.smoothstep(cs, 0.35, 0.75);
   // 速度線
   const dv = THREE.MathUtils.smoothstep(S.speed, 120, 400);
   dust.visible = dv > 0.01; dustMat.opacity = 0.22 * dv;
