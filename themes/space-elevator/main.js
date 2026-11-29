@@ -1,8 +1,9 @@
-// 太空電梯 · 步驟 3 擺景（灰模）
+// 太空電梯 · 步驟 4 材質（?gray=1 回到步驟 3 灰模、?ids=1 分層遮罩）
 // 兩個場景疊著畫：far（公里單位：地球球面、雲殼、積雲堆）先畫，清深度後再畫 near（公尺單位：電梯艙、導軌、夾具）。
 // 兩台相機各自對準目標圖（氛圍優先：導軌消失點與地平線分開調，不強求同一套光學）。
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { makeFar, orientEarth, R } from './far.js';
 
 const q = new URLSearchParams(location.search);
 const num = (k, d) => (q.has(k) ? parseFloat(q.get(k)) : d);
@@ -16,87 +17,63 @@ export const PARAMS = {
   // far 相機（公里／度）
   alt: num('alt', 150), pitch: num('pitch', -13.375), froll: num('froll', 1.5), ffov: num('ffov', 80),
   // 雲
-  cloudAlt: num('cloudAlt', 2), cov: num('cov', 0.48), cfreq: num('cfreq', 0.017),
-  bankAz: num('bankAz', -55), bankDist: num('bankDist', 160), bankH: num('bankH', 80), bankR: num('bankR', 65),
+  cloudAlt: num('cloudAlt', 2), cov: num('cov', 0.46), cfreq: num('cfreq', 0.035),
+  bankAz: num('bankAz', -55), bankDist: num('bankDist', 150), bankH: num('bankH', 75), bankR: num('bankR', 60),
+  // 地球：鏡頭正下方的經緯度與鏡頭朝向（0＝北）；太陽相對 far 鏡頭的方位／仰角
+  lat0: num('lat0', 24), lon0: num('lon0', 124.5), heading: num('heading', 255),
+  sunAz: num('sunAz', 70), sunEl: num('sunEl', 22),
 };
 const P = PARAMS;
 const FREEZE = q.has('freeze');
 const IDS = q.has('ids'); // 分層遮罩模式：近景紅、雲綠、地球藍、天空黑
+const GRAY = q.has('gray'); // 灰模（步驟 3 的樣子）
 
-const R = 6371; // 地球半徑（km）
 const RAIL_X = 1.2, SEG = 20; // 導軌間距（夾具滾輪位置）與一節長度（m）
 
 const renderer = new THREE.WebGLRenderer({ antialias: !IDS, preserveDrawingBuffer: true, logarithmicDepthBuffer: true });
 renderer.setPixelRatio(1);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
 renderer.autoClear = false;
 document.body.appendChild(renderer.domElement);
 
 const COL = { near: 0xff0000, cloud: 0x00ff00, earth: 0x0000ff };
 const flat = (layer, gray) => (IDS ? new THREE.MeshBasicMaterial({ color: COL[layer] }) : new THREE.MeshLambertMaterial({ color: gray }));
+const metal = (layer, color, rough = 0.32, m = 0.85) => (IDS || GRAY ? flat(layer, color) : new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: m }));
 
 // ---------------- far 場景（km） ----------------
 const far = new THREE.Scene();
-far.background = new THREE.Color(IDS ? 0x000000 : 0x10182a);
+far.background = new THREE.Color(0x000000);
 const farCam = new THREE.PerspectiveCamera(P.ffov, 16 / 9, 0.05, 30000);
-far.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.2));
-const sun = new THREE.DirectionalLight(0xffffff, 1.5); sun.position.set(1, 1, -0.3); far.add(sun);
-
-const earth = new THREE.Mesh(new THREE.SphereGeometry(R, 256, 128), flat('earth', 0x4a6f9a));
-earth.position.set(0, -R, 0);
-far.add(earth);
-
-// 雲殼：球面上的雜訊覆蓋率（灰模階段只看雲在哪裡）
-const NOISE = `
-float h3(vec3 p){ p=fract(p*0.3183099+.1); p*=17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
-float vn(vec3 x){ vec3 i=floor(x), f=fract(x); f=f*f*(3.0-2.0*f);
-  return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),
-             mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z); }
-float fbm(vec3 p){ float a=.5,s=0.; for(int i=0;i<5;i++){ s+=a*vn(p); p*=2.03; a*=.5; } return s; }`;
-const cloudMat = new THREE.ShaderMaterial({
-  transparent: !IDS, depthWrite: false,
-  uniforms: { cov: { value: P.cov }, freq: { value: P.cfreq }, ids: { value: IDS ? 1 : 0 } },
-  vertexShader: `#include <common>
-#include <logdepthbuf_pars_vertex>
-  varying vec3 vW; void main(){ vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w;
-#include <logdepthbuf_vertex>
-  }`,
-  fragmentShader: `#include <common>
-#include <logdepthbuf_pars_fragment>
-${NOISE}
-    uniform float cov, freq, ids; varying vec3 vW;
-    void main(){
-#include <logdepthbuf_fragment>
-      float n=fbm(vW*freq); float a=smoothstep(1.0-cov, 1.0-cov+0.08, n);
-      if(ids>0.5){ if(a<0.5) discard; gl_FragColor=vec4(0,1,0,1); return; }
-      gl_FragColor=vec4(vec3(0.92),a); }`,
-});
-const cloudShell = new THREE.Mesh(new THREE.SphereGeometry(R + 8, 256, 128), cloudMat);
-cloudShell.position.copy(earth.position);
-far.add(cloudShell);
-
-// 積雲堆：鏡頭左前方、跟電梯差不多高的一團（目標圖左側那片）
-const bank = new THREE.Group();
-{
-  const g = new THREE.IcosahedronGeometry(1, 3), m = flat('cloud', 0xeeeeee);
-  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < 26; i++) {
-    const s = 0.35 + rnd() * 0.5, b = new THREE.Mesh(g, m);
-    b.position.set((rnd() - 0.5) * 2.2, (rnd() - 0.3) * 0.7, (rnd() - 0.5) * 1.6);
-    b.scale.setScalar(s); bank.add(b);
-  }
-}
-far.add(bank);
+const sunDir = new THREE.Vector3(1, 0.3, 0).normalize();   // far 世界的太陽方向（applyCams 依鏡頭算）
+const camPos = new THREE.Vector3();
+const texL = new THREE.TextureLoader();
+const ltex = (f) => { const t = texL.load('textures/' + f); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+const F = makeFar({ ids: IDS, sunDir, camPos, tex: { dayG: ltex('earth_day_4k.webp'), dayD: ltex('eastasia_day.webp') } });
+const { earth, cloudShell, bank, sky } = F;
+const cloudMat = F.cloudMat;
+far.add(sky, earth, cloudShell, bank);
 
 // ---------------- near 場景（m） ----------------
 const near = new THREE.Scene();
 const nearCam = new THREE.PerspectiveCamera(P.fov, 16 / 9, 0.5, 60000);
-near.add(new THREE.HemisphereLight(0xffffff, 0x556677, 1.4));
-const nsun = new THREE.DirectionalLight(0xffffff, 1.2); nsun.position.set(1, 0.6, 1); near.add(nsun);
+near.add(new THREE.HemisphereLight(0x223355, 0x4a78b8, GRAY ? 1.4 : 0.35));   // 上：太空暗藍、下：地球反光
+const nsun = new THREE.DirectionalLight(0xfff1dd, GRAY ? 1.2 : 3.2); near.add(nsun);
+if (!IDS && !GRAY) {
+  // 環境反射：上半黑藍太空、下半亮藍地球＋白雲（給艙窗玻璃與導軌金屬）
+  const envScene = new THREE.Scene();
+  envScene.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    vertexShader: 'varying vec3 d; void main(){ d=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+    fragmentShader: 'varying vec3 d; void main(){ float y=normalize(d).y; vec3 up=mix(vec3(.05,.15,.45),vec3(.005,.01,.04),smoothstep(0.,.6,y)); vec3 dn=mix(vec3(.35,.55,.9),vec3(.75,.82,.95),smoothstep(-.1,-.6,y)); gl_FragColor=vec4(y>0.?up:dn,1.); }',
+  })));
+  near.environment = new THREE.PMREMGenerator(renderer).fromScene(envScene, 0.02).texture;
+  near.environmentIntensity = 0.9;
+}
 
 const railGeo = new THREE.CylinderGeometry(0.3, 0.3, 40000, 12, 1);
 railGeo.translate(0, 20000 - 400, 0);
-for (const x of [-RAIL_X, RAIL_X]) { const r = new THREE.Mesh(railGeo, flat('near', 0xb8b8b8)); r.position.x = x; near.add(r); }
-const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 40000, 10, 1).translate(0, 19600, 0), flat('near', 0x9a9a9a));
+for (const x of [-RAIL_X, RAIL_X]) { const r = new THREE.Mesh(railGeo, metal('near', 0xd6dbe2, 0.28, 0.9)); r.position.x = x; near.add(r); }
+const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 40000, 10, 1).translate(0, 19600, 0), metal('near', 0x6d737c, 0.45, 0.8));
 near.add(cable);
 
 const capsule = new THREE.Group();   // 主艙：長軸沿導軌，前窗朝下（看著地球）；外層 capsule 繞導軌（Y）轉，內層把 +X 對到 −Y
@@ -112,11 +89,11 @@ const loader = new GLTFLoader();
 const grayify = (root, layer, gray) => root.traverse((o) => { if (o.isMesh) o.material = flat(layer, gray); });
 const ready = Promise.all([
   loader.loadAsync('models/capsule.glb').then((g) => {
-    if (!q.has('tex')) grayify(g.scene, 'near', 0xdedede);
+    if (IDS || GRAY) grayify(g.scene, 'near', 0xdedede);
     capInner.add(g.scene); other.add(g.scene.clone());
   }),
   loader.loadAsync('models/clamp.glb').then((g) => {
-    if (!q.has('tex')) grayify(g.scene, 'near', 0x8c8c8c);
+    if (IDS || GRAY) grayify(g.scene, 'near', 0x8c8c8c);
     g.scene.updateMatrixWorld(true);
     g.scene.traverse((o) => {
       if (!o.isMesh) return;
@@ -161,13 +138,24 @@ function applyCams() {
 
   farCam.position.set(0, P.alt, 0);
   farCam.rotation.set(P.pitch * D2R, 0, P.froll * D2R, 'YXZ');
-  farCam.fov = P.ffov; farCam.updateProjectionMatrix();
+  farCam.fov = P.ffov; farCam.updateProjectionMatrix(); farCam.updateMatrixWorld();
   cloudShell.scale.setScalar((R + P.cloudAlt) / (R + 8));
   cloudMat.uniforms.cov.value = P.cov; cloudMat.uniforms.freq.value = P.cfreq;
+  orientEarth(earth, P.lat0, P.lon0, P.heading);
+  camPos.copy(farCam.position); sky.position.copy(camPos);
+  F.skyMat.uniforms.dip.value = Math.acos(R / (R + P.alt));
+  // 太陽：相對 far 鏡頭的方位（右為正）／仰角 → far 世界；near 用同一個「鏡頭空間方向」，兩邊打光一致
+  const sa = P.sunAz * D2R, se = P.sunEl * D2R;
+  const sView = new THREE.Vector3(Math.sin(sa) * Math.cos(se), Math.sin(se), -Math.cos(sa) * Math.cos(se));
+  sunDir.copy(sView).applyQuaternion(farCam.quaternion).normalize();
+  nearCam.updateMatrixWorld();
+  nsun.position.copy(sView).applyQuaternion(nearCam.quaternion).multiplyScalar(100);
   // 積雲堆擺在 far 相機的左前方（方位角相對鏡頭正前方 −Z）
   const ba = P.bankAz * D2R;
   bank.position.set(Math.sin(ba) * P.bankDist, P.bankH, -Math.cos(ba) * P.bankDist);
   bank.scale.setScalar(P.bankR);
+  F.bankMat.uniforms.camObj.value.copy(camPos).sub(bank.position).divideScalar(P.bankR);
+  F.bankMat.uniforms.sunObj.value.copy(sunDir);
 }
 
 function resize(w = innerWidth, h = innerHeight) {
@@ -203,7 +191,7 @@ function mask(w = 480, h = 270) {
 }
 function set(o) { Object.assign(P, o); applyCams(); placeClamps(climb); draw(); }
 
-window.theme = { PARAMS, ready, mask, set, draw };
+window.theme = { PARAMS, ready, mask, set, draw, F, far, near };
 window.wpPause = (on) => { paused = !!on; };
 
 resize();
