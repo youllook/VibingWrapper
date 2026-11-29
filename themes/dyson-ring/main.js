@@ -461,7 +461,7 @@ function updateRings() {
 const STATES = {
   absent: { cap: 0.0, tc: 6 },
   clear: { cap: 0.06, tc: 5 },
-  overcast: { cap: 0.55, tc: 18 },
+  overcast: { cap: 0.55, tc: 10 },
   storm: { cap: 1.0, tc: 7 },
   clearing: { cap: 0.12, tc: 10 },
   waiting: { cap: 0.38, tc: 8, breathe: 0.06 },
@@ -470,6 +470,7 @@ const CONFIG = { polling: !q.has('state') && !q.has('cap'), clockHours: q.has('d
 let cur = q.get('state') || 'absent';
 function applyState(s) { cur = s && STATES[s] ? s : 'absent'; }
 async function requestState() {
+  if (!CONFIG.polling) return;
   try { const j = await (await fetch('state.json', { cache: 'no-store' })).json(); applyState(j.state); } catch { /* 開發時沒有 bridge */ }
 }
 if (CONFIG.polling) { requestState(); setInterval(requestState, 1000); }
