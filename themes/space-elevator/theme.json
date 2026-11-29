@@ -5,7 +5,7 @@
   "entry": "index.html",
   "enabled": false,
   "bundled": false,
-  "description": "搭太空電梯從雲海一路爬上太空：Claude 每一輪工作就是一趟上升，執行時衝出大氣層、地球弧線浮現，等你時停在星空下。",
-  "description_en": "Ride a space elevator from the sea of clouds into orbit: each Claude turn is one ascent — punching through the atmosphere while it works, parked under the stars when it needs you.",
+  "description": "搭太空電梯從雲層底下一路爬上太空：Claude 每一輪工作就是一趟上升，穿過雲層、天轉黑、月球浮現，等你時停在星空下；下一輪換一台新車從雲層下出發。",
+  "description_en": "Ride a space elevator from below the clouds into orbit: each Claude turn is one ascent — through the cloud layer, into black sky with the Moon ahead, parked under the stars when it needs you; the next turn starts with a fresh car below the clouds.",
   "tags": ["天空", "風格實驗"]
 }
