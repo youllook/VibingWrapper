@@ -1,0 +1,7 @@
+# 大檔不進 git（公開 repo）；備份在 E:\tmp\space-elevator-archive\
+# 保留：target.png、_codex/layers/L*.png（check.js 驗收要用）、Tripo 輸入圖與高度參考圖的 JPG 版
+_codex/assets/*.png
+_codex/refs/*.png
+_codex/**/*.log
+_codex/**/.done
+shots/

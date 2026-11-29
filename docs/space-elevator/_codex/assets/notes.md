@@ -1,0 +1,37 @@
+# 太空電梯 Tripo 輸入圖
+
+原圖使用內建圖像生成工具製作，去背版沿用同一張成圖，以 rembg 的 BiRefNet General 模型產生透明背景。
+
+## capsule.png / capsule_rgba.png
+
+參考圖為 `target.png` 左下的電梯艙。
+
+```text
+Create a square, realistic studio product render for Tripo image-to-3D of exactly one space-elevator passenger capsule. The supplied wallpaper is a design reference: use the large capsule at bottom left as the visual source, and completely exclude the wallpaper scene and all rails. The body is a compact rounded rectangular box with longitudinal length : height : width about 2 : 1.2 : 1.2. Use matte porcelain-white composite shell panels, precise subtle seams, charcoal-gray lower trim, a large continuous deep-blue curved windshield across the short front face, and exactly three blue passenger windows in a row on the long outer side. Put one low rectangular service pod with a single short antenna on the roof and a small flush amber indicator strip along the lower front edge, confined within its lens with no bloom. On the opposite long side, mount two compact graphite rail-gripping carriages, one near each longitudinal end, with open clamp jaws and steel rollers. Those mountings are on the far side in this view and mostly occluded by the shell. Their jaws are empty. There are no rails, wheels touching the ground, propulsion hardware, or extra objects. Camera: gently elevated front three-quarter from the outer window side, 30 degrees downward, showing the front, roof, and windowed side, with a long focal length. Center the complete uncropped object, including the antenna, leaving generous clear margins on every edge. Uniform seamless neutral very light gray studio background, nearly shadowless. Soft neutral diffuse illumination with muted glass reflections. Physically plausible industrial hard surfaces, crisp manufactured edges, distinct ceramic composite, glass, and metal. No toy styling, no motion blur, no light trails, no graphics, no lettering, no numbers, no logo, no watermark.
+```
+
+自評：正面藍色玻璃、頂部天線和下緣琥珀燈帶辨識清楚，遠側抱軌機構僅露出上緣，完整構造由背面圖補充。
+
+## clamp.png / clamp_rgba.png
+
+參考 `target.png` 裡軌道五金的配色與材質。
+
+```text
+Create a square, realistic studio product render for Tripo image-to-3D of exactly one industrial fastener node for a space-elevator's paired cylindrical guide rails. The supplied wallpaper is a design reference only for the white-gray hardware, restrained amber lens and mechanical language of the guide track. The product is a single compact assembly: a central gray-white bolted split metal ring collar joined to two short lateral machined support arms that attach to parallel cylindrical rails. Make the central collar and its split line easy to read. The two support arms terminate in compact circular metal saddles. Show at most very short flush-cut cylindrical guide-rail stubs at the attachment saddles, with their circular cut faces clearly exposed, no length beyond what is needed to convey the joint. Keep the cylinder axes parallel. No long track, rail structure, capsule, or separate objects. Use satin pale-gray metal with darker steel inserts, a few visible hex bolts, and one small flush amber indicator lens with no glow or bloom. Camera: 30 degrees down, front three-quarter view revealing top, front and one side, long focal length. A single connected object, fully inside the frame, centered with generous margins all around. Uniform seamless neutral very light gray studio background, nearly shadowless. Soft neutral diffuse lighting, restrained highlights and no colored reflections. Crisp realistic manufactured edges and joints, no toy style, no motion blur, no light trails, no lettering, no numbers, no logo and no watermark.
+```
+
+自評：環箍通孔、兩側支臂和螺栓輪廓清楚，兩端保留短圓柱切面交代與導軌的接合方式。
+
+## capsule_back.png / capsule_back_rgba.png
+
+先以 `capsule.png` 生成同一艙體的背面，再以背面初稿和正面圖作為輸入，修正抱軌側的窗戶配置。
+
+```text
+Render a rear three-quarter turnaround view of exactly the same space-elevator passenger capsule shown in the supplied front-view reference image. This is the second view of one object for Tripo multi-view 3D reconstruction. Rotate the camera around the capsule roughly 160 to 180 degrees horizontally, keeping about 30 degrees of downward elevation, comparable focal length and matching apparent product scale. Clearly show the short rear end, the opposite long rail-facing side, and the roof. Preserve the reference's compact rounded rectangular body, longitudinal length : height : width about 2 : 1.2 : 1.2, rounded shoulder and lower bumper radii, matte porcelain-white panelled composite, graphite lower skirt, the same one raised rectangular roof service pod with paired graphite vent grilles and a single short silver antenna, the separate flat rectangular roof intake near the front, and blue-tinted glass wherever a window remains visible. Keep every feature at the same physical end of the body when seen from the new angle. The three passenger windows stay on the outward-facing long side away from the rail mechanisms, and the full-width wraparound blue windshield stays at the front. The newly visible short rear face is a smoothly curved white service panel with a small dark-blue inset window, subtle panel seams and matching graphite lower trim. The rail side carries exactly two compact matching graphite guide carriages, one near each longitudinal end, corresponding to the two partly visible metal mechanisms beyond the roofline in the reference. In this new angle show both carriages fully, mechanically seated flush against the rail-facing side, with clearly legible C-shaped steel jaws, pairs of grooved metal rollers, fastening bolts, and empty openings. There are no rails, rail stubs, tracks or detached objects. Use the same realistic product-render style, neutral diffuse light, muted material reflections and seamless uniform very light gray background. Center the entire uncropped capsule, including antenna and mechanisms, with clear margins on all four sides. No ground plane line, heavy shadow, motion blur, light trails, lettering, numbers, logos or watermark.
+```
+
+```text
+Edit only the rail-facing side of the supplied rear three-quarter studio render of the space-elevator capsule, using the supplied front render as a design and material reference. The first image is the rear-view edit target. Keep its camera, pose, bounding box, proportions and backdrop. Preserve the entire single capsule, especially the rear service hatch with its small blue inset window, the roof service pod, the short antenna, the roof intake, the graphite lower skirt, and both exposed empty roller-and-clamp carriages at their original positions. The three tall rectangular passenger windows on the near long side below the clamp mechanisms are the only elements to change. Replace those three windows and their dark gaskets with a nearly continuous gently curved expanse of the same matte porcelain-white composite as the rest of the hull, with two long subtle flush panel seams following the contour and a few tiny recessed fasteners. The three passenger windows exist exclusively on the opposite long side as shown in the second image. Keep the small blue window on the short rear end and the narrow glimpse of the blue front windshield at the far-right curved end. Keep all details outside the three replaced windows, the full centered silhouette with generous margins, and the same soft neutral very light gray seamless studio background. No rails, new objects, labels, logos, lettering, reflections of scenery, or shadows other than subtle shading on the object.
+```
+
+自評：兩組夾臂與滾輪都可辨識，設備艙和天線延續正面設計，背端小窗與檢修蓋是依艙體風格補出的細節。
