@@ -24,6 +24,7 @@ export const PARAMS = {
   lat0: num('lat0', 24), lon0: num('lon0', 124.5), heading: num('heading', 255),
   sunAz: num('sunAz', 70), sunEl: num('sunEl', 22),
   res: num('res', 0.5), // 渲染解析度倍率（規格：半解析度）
+  tscale: num('tscale', 1), // 高度變化快轉倍率（錄分鏡用：一輪 60 秒也看得到爬上太空）
 };
 const P = PARAMS;
 const FREEZE = q.has('freeze');
@@ -336,8 +337,8 @@ function step(dt) {
   wallMat.uniforms.amt.value = w; wallMat.uniforms.t.value = S.t;
   // 高度：只升不降（雲牆才會回低空）。低於區段下限→快追；區段內→慢慢逼近上限；待命在 10–14 km 間緩慢起伏
   if (S.wall < 0 || S.wall > 0.55) {
-    let tgt = st.h1, tc = st.tc;
-    if (S.h < st.h0 - 0.5) { tgt = st.h0; tc = Math.max(4, (st.h0 - S.h) / 12); }
+    let tgt = st.h1, tc = st.tc / P.tscale;
+    if (S.h < st.h0 - 0.5) { tgt = st.h0; tc = Math.max(4 / P.tscale, (st.h0 - S.h) / 12 / P.tscale); }
     if (stateName === 'idle') tgt = 12 + 2 * Math.sin(S.t / 45);
     const nh = S.h + (tgt - S.h) * (1 - Math.exp(-dt / tc));
     S.h = stateName === 'idle' || stateName === 'absent' ? (S.h > 20 ? S.h : nh) : Math.max(S.h, nh);
