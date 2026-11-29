@@ -10,10 +10,10 @@ const PARAMS = {
   fov: 50,
   alt: 0.10,           // 鏡頭高度（地球半徑）
   pitch: -17,          // 鏡頭俯仰（度）：地平線落在畫面下 1/3
-  sunScreen: [0.37, 0.33], // 太陽在畫面的位置（左→右、上→下）
+  sunScreen: [0.37, 0.355], // 太陽在畫面的位置（左→右、上→下）
   sunDist: 60,
   sunAng: 5.2,         // 太陽視半徑（度）
-  ringAng: 15.5,       // 經線環視半徑（度）
+  ringAng: 14.5,       // 經線環視半徑（度）
   mainAng: 25,         // 主環（赤道環）視半徑（度）
   meridians: 6,
   spin: 0.012,         // 整組環繞軸自轉（rad/s）
@@ -108,7 +108,7 @@ const sunMat = new THREE.ShaderMaterial({
       vec3 c=mix(vec3(0.9,0.22,0.02), vec3(1.0,0.62,0.20), smoothstep(0.3,0.75,g))*(0.7+0.6*cell);
       c*=0.45+0.55*pow(mu,0.45);                          // 臨邊昏暗
       c+=vec3(1.,0.5,0.1)*pow(1.-mu,3.)*0.6;
-      c*=mix(1.5, 0.8, cap);
+      c*=mix(1.5, 0.45, cap);
       gl_FragColor=vec4(c,1.);
 ${FOUT}
     }`,
@@ -151,8 +151,15 @@ scene.add(corona);
 // 每一片集能片＝一個 instance；CPU 每格更新矩陣（約 600 片，很便宜）。
 // 展開量 d：0＝收成細條（沿環的一條線，陽光穿過），1＝整片攤開、正面迎向太陽（連成寬帶）。
 const RINGS = [];
-RINGS.push({ R: RMAIN, W: RMAIN * 0.12, n: 160, normal: AXIS.clone(), main: true });
-for (let i = 0; i < P.meridians; i++) RINGS.push({ R: RM * (1 + i * 0.006), W: RM * 0.3, n: 84, lon: (i / P.meridians) * Math.PI });
+// 佈置（Fable 建議，2026-11-29）：6 圈傾斜環，傾角一律 60°、升交點每 60° 一圈，半徑一圈比一圈大（巢狀、互不相交、沒有共同交點），
+// 沿軸看是六重對稱的編織紋，兩極各留一個洞。主環＝外圍細細的輸電環（不擋光，只負責能量束）。
+// 展開順序：主環先亮 → 1、3、5 圈先合成三角籠 → 2、4、6 圈補縫。
+const ORDER = [0, 2, 4, 1, 3, 5];
+RINGS.push({ R: RMAIN, W: RMAIN * 0.055, n: 160, main: true, ord: 0 });
+for (let k = 0; k < P.meridians; k++) {
+  const R = RM * (0.88 + 0.06 * k);
+  RINGS.push({ R, W: R * 0.42, n: Math.round(84 * R / RM), inc: 60 * D2R, node: k * Math.PI / 3, ord: 1 + ORDER.indexOf(k) });
+}
 const NS = RINGS.reduce((s, r) => s + r.n, 0);
 const slatGeo = new THREE.BoxGeometry(1, 1, 1);
 const aRU = new Float32Array(NS * 3);
@@ -409,9 +416,10 @@ function ringBasis(r, spin) {
     const c = Math.cos(spin * 0.5), s = Math.sin(spin * 0.5);
     return { e1: b1.clone().multiplyScalar(c).addScaledVector(b2, s), e2: b2.clone().multiplyScalar(c).addScaledVector(b1, -s), nrm: A.clone() };
   }
-  const l = r.lon + spin;   // 經線環：包含軸 A，繞 A 轉
+  const l = r.node + spin;   // 傾斜環：升交點方向 m，法線對軸 A 傾 inc；整組繞 A 轉
   const m = b1.clone().multiplyScalar(Math.cos(l)).addScaledVector(b2, Math.sin(l));
-  return { e1: A.clone(), e2: m, nrm: new THREE.Vector3().crossVectors(A, m).normalize() };
+  const nrm = A.clone().multiplyScalar(Math.cos(r.inc)).addScaledVector(new THREE.Vector3().crossVectors(A, m), Math.sin(r.inc)).normalize();
+  return { e1: m, e2: new THREE.Vector3().crossVectors(nrm, m), nrm };
 }
 function updateRings() {
   const dAttr = aD.array;
@@ -424,7 +432,7 @@ function updateRings() {
     for (let j = 0; j < r.n; j++) {
       const u = j / r.n, th = u * Math.PI * 2;
       // 展開的波：從環上的起點往前一路傳過去
-      const d = THREE.MathUtils.clamp((dk * 1.6 - 0.6 * ((u + ri * 0.37) % 1)), 0, 1);
+      const d = THREE.MathUtils.clamp((dk * 1.6 - 0.6 * (r.main ? (u + 0.37) % 1 : u)), 0, 1);
       const dd = d * d * (3 - 2 * d);
       dAttr[r.start + j] = dd;
       Z.copy(e1).multiplyScalar(Math.cos(th)).addScaledVector(e2, Math.sin(th));   // 徑向（遠離太陽）
@@ -476,7 +484,7 @@ function step(dt) {
   S.spin += dt * P.spin;
   // 各環的展開量：主環最先、經線環一圈接一圈
   const n = RINGS.length;
-  for (let i = 0; i < n; i++) S.ringD[i] = THREE.MathUtils.clamp(S.cap * (n + 1) - i * 1.0, 0, 1);
+  for (let i = 0; i < n; i++) S.ringD[i] = THREE.MathUtils.clamp(S.cap * (n + 1) - RINGS[i].ord, 0, 1);
   // 遮住多少太陽：經線環的展開量平均（主環不擋）
   let cover = 0; for (let i = 1; i < n; i++) cover += S.ringD[i]; cover /= (n - 1);
   U.cap.value = cover;
