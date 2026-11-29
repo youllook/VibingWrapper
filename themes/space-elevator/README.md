@@ -10,7 +10,7 @@
 | `far.js` | 遠景 shader：地球（日／夜貼圖＋東亞細節、城市燈群）、天空（隨高度、星空、青藍大氣光帶）、雲殼（積雲高度場）、體積積雲堆 |
 | `check.js` | 步驟 3 擺景驗收工具（分層遮罩 IoU），桌布執行時不載入 |
 | `models/` | `capsule.glb`（Tripo 生成，15 萬面）、`clamp.glb`（8 千面） |
-| `textures/` | NASA Blue Marble／Black Marble（公有領域），全球 4K＋東亞 6K |
+| `textures/` | NASA Blue Marble／Black Marble（公有領域），全球 4K＋東亞 6K；`clouds_4k.webp`＝NASA SVS GEOS-5 全球雲模擬分離出的雲量（公有領域，NASA/GSFC） |
 
 ## 狀態 × 高度
 | 狀態 | 高度 | 導軌速度 | 畫面 |
@@ -31,5 +31,5 @@
 主控台：`theme.jump('working', 60)` 跳到某狀態並快轉 60 秒。
 
 ## 效能
-960×540（1080p 半解析度）每格 5.7–8.8 ms（RTX 2060 SUPER）；30 fps 上限。內顯未實測。
+960×540（1080p 半解析度）每格 5.7–7.2 ms（RTX 2060 SUPER）；30 fps 上限。內顯未實測。
 開發：`dev.html` 同 index.html，但每次載入帶時間戳避開模組快取。

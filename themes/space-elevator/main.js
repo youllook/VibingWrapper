@@ -53,7 +53,7 @@ const camPos = new THREE.Vector3();
 const texL = new THREE.TextureLoader();
 const ltex = (f) => { const t = texL.load('textures/' + f); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
 const F = makeFar({ ids: IDS, sunDir, camPos, tex: {
-  dayG: ltex('earth_day_4k.webp'), dayD: ltex('eastasia_day.webp'), nightG: ltex('earth_night_4k.webp'), nightD: ltex('eastasia_night.webp') } });
+  cloud: (() => { const t = texL.load('textures/clouds_4k.webp'); t.anisotropy = 8; return t; })(), dayG: ltex('earth_day_4k.webp'), dayD: ltex('eastasia_day.webp'), nightG: ltex('earth_night_4k.webp'), nightD: ltex('eastasia_night.webp') } });
 const { earth, cloudShell, bank, sky } = F;
 const cloudMat = F.cloudMat;
 far.add(sky, earth, cloudShell, bank);
@@ -265,7 +265,9 @@ function applyFar() {
   cloudShell.scale.setScalar((R + P.cloudAlt) / (R + 8));
   cloudMat.uniforms.cov.value = P.cov + 0.3 * (FIXALT && IDS ? 0 : Math.exp(-Math.max(0, P.alt - 8) / 22)); // 低空＝雲海
   cloudMat.uniforms.freq.value = P.cfreq;
+  F.earthMat.uniforms.cAlt.value = P.cloudAlt;
   orientEarth(earth, P.lat0, P.lon0, P.heading);
+  earth.updateMatrix(); F.CL.eInv.value.setFromMatrix4(earth.matrix).transpose();   // 只有旋轉：轉置＝反矩陣
   camPos.copy(farCam.position); sky.position.copy(camPos);
   F.skyMat.uniforms.dip.value = Math.acos(R / (R + P.alt));
   U.air.value = FIXALT && IDS ? 0 : Math.exp(-Math.max(0, P.alt - 8) / 22);

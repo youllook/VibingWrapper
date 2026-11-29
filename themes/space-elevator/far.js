@@ -34,6 +34,15 @@ vec3 HAZE = vec3(0.30, 0.55, 1.00);`;
 export const U = { night: { value: 0 }, air: { value: 0 }, time: { value: 0 }, stars: { value: 0 }, gold: { value: 0 } };
 
 export function makeFar({ ids, sunDir, camPos, tex }) {
+  // 雲殼與地球共用（地上的雲影）。cloudT＝NASA GEOS-5 全球雲圖（公有領域）分離出的雲量；eInv＝世界→地球物件空間（算經緯度）
+  const CL = { cov: { value: 0.48 }, freq: { value: 0.017 }, cAlt: { value: 7 }, cloudT: { value: tex.cloud }, eInv: { value: new THREE.Matrix3() } };
+  const COVER = `
+      uniform sampler2D cloudT; uniform mat3 eInv;
+      vec2 llUV(vec3 w){ vec3 n=normalize(eInv*(w-vec3(0.,-${R}.,0.))); float lat=asin(clamp(n.y,-1.,1.)), lon=atan(-n.z,n.x);
+        return vec2((lon+PI)/(2.*PI), 0.5+lat/PI); }
+      // 雲量：衛星雲圖決定哪裡有雲（鋒面、漩渦），程式 fbm 只加一點邊緣變化；低空腳下補滿（月台在雲上）
+      float cover(vec3 w, vec3 p){ float t=texture2D(cloudT, llUV(w)).r;
+        return 0.22+t*0.8+(fbm(p)-0.5)*0.2+(fbm(p*vec3(5.,5.,2.))-0.5)*0.14+air*0.14*(1.-smoothstep(60.,500.,length(w.xz))); }`;
   const common = { ids: { value: ids ? 1 : 0 }, sunDir: { value: sunDir }, camPos: { value: camPos }, night: U.night, air: U.air, time: U.time };
 
   // ---------- 地球 ----------
@@ -42,10 +51,12 @@ export function makeFar({ ids, sunDir, camPos, tex }) {
       ...common,
       dayG: { value: tex.dayG }, dayD: { value: tex.dayD }, nightG: { value: tex.nightG }, nightD: { value: tex.nightD },
       dB: { value: new THREE.Vector4(90 * D2R, 180 * D2R, 5 * D2R, 50 * D2R) }, // 細節圖範圍：經度 0–1、緯度 0–1
+      cov: CL.cov, freq: CL.freq, cAlt: CL.cAlt, cloudT: CL.cloudT, eInv: CL.eInv,
     },
     vertexShader: VS,
-    fragmentShader: `${FS_HEAD}${ATMO}${NOISE}
-      uniform sampler2D dayG, dayD, nightG, nightD; uniform vec4 dB;
+    fragmentShader: `${FS_HEAD}${ATMO}${NOISE}${COVER}
+      uniform sampler2D dayG, dayD, nightG, nightD; uniform vec4 dB; uniform float cov, freq, cAlt;
+      float cloudN(vec3 w){ return cover(w, w*freq+vec3(time*0.004,time*0.0015,time*0.003)); }   // 雲殼同一套（地上的雲影）
       void main(){
 #include <logdepthbuf_fragment>
         if(ids>0.5){ gl_FragColor=vec4(0,0,1,1); return; }
@@ -58,12 +69,18 @@ export function makeFar({ ids, sunDir, camPos, tex }) {
         vec3 V=normalize(camPos-vW);
         float dif=max(dot(N,sunDir),0.);
         float water=smoothstep(0.02,0.10,col.b-max(col.r,col.g)); // 海：偏藍
-        col=mix(col, vec3(0.05,0.20,0.40), water*0.55);                // 海拉亮成藍綠（Blue Marble 的海太黑）
-        col=mix(vec3(dot(col,vec3(.3,.59,.11))), col, 1.35); vec3 c=col*(0.06+1.6*dif);
-        vec3 Hh=normalize(sunDir+V); float spec=(pow(max(dot(N,Hh),0.),300.)*3.+pow(max(dot(N,Hh),0.),40.)*0.35)*water*dif;
-        c+=vec3(1.0,0.88,0.7)*spec;
+        // 參考破壞星球（Solar Smash）的地球：深寶藍海＋大片太陽反光、陸地飽和、表面清透、雲在地上投影
+        col=mix(col, vec3(0.015,0.08,0.26), water*0.6);
+        col=mix(vec3(dot(col,vec3(.3,.59,.11))), col, 1.55);
+        float term=smoothstep(-0.05,0.25,dot(N,sunDir));                      // 晨昏線：窄、帶一點暖
+        vec3 c=col*(0.04+1.7*dif)+col*vec3(1.,.55,.3)*0.25*term*(1.-term)*4.*(1.-water);
+        float cs=smoothstep(1.-cov, 1.-cov+0.12, cloudN(vW+sunDir*cAlt/max(dot(N,sunDir),0.25)));
+        c*=1.-0.55*cs*(1.-air*0.6);                                            // 雲影
+        vec3 Hh=normalize(sunDir+V); float nh=max(dot(N,Hh),0.);
+        float spec=(pow(nh,300.)*3.+pow(nh,60.)*0.9+pow(nh,10.)*0.12)*water*dif*(1.-0.8*cs);
+        c+=vec3(1.0,0.9,0.75)*spec;
         float graze=1.-max(dot(N,V),0.);
-        float haze=pow(graze,2.6)*0.8+0.06+air*(0.12+0.5*pow(graze,1.3));
+        float haze=pow(graze,3.2)*0.75+0.02+air*(0.12+0.5*pow(graze,1.3));
         c=mix(c, HAZE*(0.25+0.9*dif), clamp(haze,0.,1.));
         c+=vec3(0.35,0.7,1.0)*pow(graze,9.)*(0.9-air*0.6)*(0.3+0.7*dif);
         // 夜：日面壓暗、城市燈（暖黃）浮出來；大氣邊緣留一點藍
@@ -73,6 +90,7 @@ export function makeFar({ ids, sunDir, camPos, tex }) {
         float gr=vn(vO*0.35)*0.6+vn(vO*1.1)*0.4, fwo=length(fwidth(vO));
         float spk=mix(0.45, smoothstep(0.45,0.8,gr), 1.-smoothstep(1.5,5.,fwo));
         vec3 nc=col*0.02+vec3(1.0,0.46,0.13)*(pow(L,3.)*0.18+pow(L,2.2)*spk*0.75)+HAZE*pow(graze,3.)*0.12;
+        if(night>0.01) nc*=1.-0.8*smoothstep(1.-cov, 1.-cov+0.15, cloudN(vW));   // 雲底下的城市燈被遮住
         c=mix(c, nc, night);
         gl_FragColor=vec4(c,1.);
 ${FS_OUT}
@@ -127,9 +145,9 @@ ${FS_OUT}
   // 用數值梯度算法線、跟低角度太陽打光（亮頂、藍灰底、逆光金邊）。小層依像素大小淡出（不閃、省效能）。
   const cloudMat = new THREE.ShaderMaterial({
     transparent: !ids, depthWrite: false,
-    uniforms: { ...common, cov: { value: 0.48 }, freq: { value: 0.017 }, gold: U.gold },
+    uniforms: { ...common, cov: CL.cov, freq: CL.freq, gold: U.gold, cloudT: CL.cloudT, eInv: CL.eInv },
     vertexShader: VS,
-    fragmentShader: `${FS_HEAD}${ATMO}${NOISE}
+    fragmentShader: `${FS_HEAD}${ATMO}${NOISE}${COVER}
       uniform float cov, freq, gold;
       vec2 hh2(vec2 p){ vec3 p3=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973)); p3+=dot(p3,p3.yzx+33.33); return fract((p3.xx+p3.yz)*p3.zy); }
       float wor(vec2 x){ vec2 i=floor(x), f=fract(x); float acc=0.;   // 平滑 F1：圓丘之間是圓滑的谷，不出折線
@@ -143,16 +161,15 @@ ${FS_OUT}
         return h; }
       void main(){
 #include <logdepthbuf_fragment>
-        vec3 p=vW*freq+vec3(time*0.004,time*0.0015,time*0.003); p+=vec3(fbm(p*0.7), fbm(p*0.7+5.2), fbm(p*0.7+9.1))*0.55; // 拉一點流線
-        float n=fbm(p);
-        n+=air*0.14*(1.-smoothstep(60.,500.,length(vW.xz)));   // 低空：腳下一定是雲海（月台在雲上）
+        vec3 p=vW*freq+vec3(time*0.004,time*0.0015,time*0.003);
+        float n=cover(vW,p);
         vec2 x=vW.xz+vec2(time*0.004,time*0.003)/freq;
         float fw=max(length(fwidth(vW.xz)),1e-3);
         float H=puffs(x,fw);
         float Hn=H/7.;                                          // 約 0–1
         float thr=1.0-cov;
-        float D=n+0.11*(Hn-0.35);
-        float a=smoothstep(thr, thr+0.05, D);
+        float D=n+0.08*(Hn-0.35)*smoothstep(thr, thr+0.3, n);   // 只有厚雲的邊緣跟著圓丘走；薄雲邊緣是平滑的
+        float a=smoothstep(thr-0.06, thr+0.22, D);   // 軟：衛星雲圖的薄雲半透明、看得到鋒面紋理
         if(ids>0.5){ if(a<0.5) discard; gl_FragColor=vec4(0,1,0,1); return; }
         if(a<0.003) discard;
         vec3 N=normalize(vW+vec3(0.,${R}.,0.)); vec3 V=normalize(camPos-vW);
@@ -161,18 +178,18 @@ ${FS_OUT}
         float e=max(fw*1.2,0.04);
         float gx=(puffs(x+vec2(e,0.),fw)-H)/e, gz=(puffs(x+vec2(0.,e),fw)-H)/e;
         float edge=smoothstep(thr, thr+0.3, D);                // 雲塊內部厚、邊緣薄
-        vec3 nn=normalize(N*1.0-vec3(gx,0.,gz)*(0.8+0.7*edge));
+        vec3 nn=normalize(N*1.0-vec3(gx,0.,gz)*(0.1+1.4*edge*edge));   // 薄雲平、厚雲才鼓
         float ld=dot(nn,sunDir);
         float lit=smoothstep(-0.2,0.6,ld);
         // 大尺度假立體：往太陽方向偏一點再取一次覆蓋率
         vec3 st=normalize(sunDir-N*dot(sunDir,N));
-        vec3 ps=(vW+st*1.6)*freq+(p-vW*freq); float ns=fbm(ps);
+        float ns=cover(vW+st*mix(14.,3.,air), p+st*freq*mix(14.,3.,air));   // 雲系的大尺度明暗（往太陽偏一點再取一次）
         float macro=clamp(0.5+(n-ns)*6.,0.,1.);
         float ao=mix(0.5,1.,smoothstep(0.05,0.6,Hn))*mix(0.78,1.,edge);
         vec3 shadowC=vec3(0.30,0.40,0.66), litC=vec3(1.0,0.97,0.92);
         vec3 c=mix(shadowC, litC, lit*(0.65+0.35*macro))*ao;
         c+=vec3(1.0,0.72,0.42)*pow(clamp(ld,0.,1.),5.)*(0.22+0.35*gold);   // 太陽那面的暖光
-        c=mix(c, litC*0.9, (1.-edge)*0.25);                    // 薄邊透光
+        c=mix(c, litC*0.92, (1.-edge)*0.6);                    // 薄雲：平的、偏白、透光
         c*=0.16+1.25*dif+air*0.35;
         float graze=1.-max(dot(N,V),0.);
         c=mix(c, HAZE*(0.3+0.9*dif), pow(graze,2.5)*0.7+air*0.12*pow(graze,1.5));
@@ -229,7 +246,7 @@ ${FS_OUT}
   const bank = new THREE.Mesh(new THREE.BoxGeometry(4.4, 4.4, 4.4), bankMat);
   bank.frustumCulled = false; bank.renderOrder = 10; // 盒子下半截埋進地表，不做深度測試、最後畫
 
-  return { earth, earthMat, sky, skyMat, cloudShell, cloudMat, bank, bankMat };
+  return { earth, earthMat, sky, skyMat, cloudShell, cloudMat, bank, bankMat, CL };
 }
 
 // 把地球轉到「鏡頭正下方是 (lat0, lon0)、鏡頭正前方（−Z）朝 heading（0＝北、90＝東）」
