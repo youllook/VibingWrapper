@@ -1,0 +1,11 @@
+{
+  "name": "戴森環",
+  "name_en": "Dyson Swarm",
+  "order": 65,
+  "entry": "index.html",
+  "enabled": false,
+  "bundled": false,
+  "description": "從地球低軌遠望被戴森環包圍的太陽：Claude 工作時集能片一圈圈展開、把陽光吃掉，環燒成熔金、世界沉入夜色。",
+  "description_en": "A Dyson swarm around the Sun, seen from low Earth orbit: as Claude works the collectors unfold ring by ring and swallow the sunlight — the rings burn molten gold and the world falls dark.",
+  "tags": ["天空", "風格實驗"]
+}
