@@ -56,9 +56,10 @@ const F = makeFar({ ids: IDS, sunDir, camPos, tex: {
   cloud: (() => { const t = texL.load('textures/clouds_4k.webp'); t.anisotropy = 8; return t; })(), dayG: ltex('earth_day_4k.webp'), dayD: ltex('eastasia_day.webp'), nightG: ltex('earth_night_4k.webp'), nightD: ltex('eastasia_night.webp') } });
 const { earth, cloudShell, bank, sky } = F;
 const cloudMat = F.cloudMat;
-far.add(sky, earth, cloudShell, bank, F.moon);
+far.add(sky, earth, cloudShell, bank, F.moon, F.slab);
 // 雲層附近的一朵朵積雲（跟原本左側那團同一個體積雲 shader）：方位（相對鏡頭正前方，度）、水平距離 km、半徑 km
-const CU = [[-38, 9, 1.6], [-12, 16, 2.4], [14, 11, 1.4], [32, 22, 3.0], [55, 13, 1.8], [-62, 24, 2.6], [5, 30, 3.2], [24, 7, 1.0]]
+const CU = []   // 2026-11-29 用戶：不要另外的積雲，改成雲層本身有厚度（F.slab）
+  
   .map(([az, d, r], i) => { const m = F.makeCumulus(1.3 + i * 2.17); far.add(m); return { m, az: az * Math.PI / 180, d, r }; });
 
 // ---------------- near 場景（m） ----------------
@@ -292,7 +293,9 @@ function applyFar() {
   bank.scale.setScalar(br);
   F.bankMat.uniforms.camObj.value.copy(camPos).sub(bank.position).divideScalar(br);
   F.bankMat.uniforms.sunObj.value.copy(sunDir);
-  // 積雲：底在雲層高度，跟風慢慢飄；40 km 以上淡掉
+  // 體積雲層：雲層附近才開（25 km 以上關掉，交給平的雲殼）
+  F.slab.position.copy(camPos); F.slabMat.uniforms.on.value = IDS ? 0 : 1 - THREE.MathUtils.smoothstep(P.alt, P.cloudAlt + 12, P.cloudAlt + 25);
+  F.slab.visible = F.slabMat.uniforms.on.value > 0.002;
   const cuFade = 1 - THREE.MathUtils.smoothstep(P.alt, 20, 45);
   for (const c of CU) {
     c.m.visible = cuFade > 0.01 && !IDS;
@@ -395,7 +398,7 @@ function step(dt) {
     if (a >= 2.6) { S.swap = -1; S.capOff = 0; S.snap = 0; }
   }
   const w = 0;
-  const pass = Math.exp(-Math.pow((S.h - P.cloudAlt) / 0.7, 2)) * 0.85;   // 穿過雲層那一下白茫茫（不跳高度）
+  const pass = Math.exp(-Math.pow((S.h - P.cloudAlt - 0.9) / 0.6, 2)) * 0.3;   // 穿過雲層那一下白茫茫（不跳高度）
   wallMat.uniforms.amt.value = Math.max(w, IDS ? 0 : pass); wallMat.uniforms.t.value = S.t;
   // 高度：只升不降（雲牆才會回低空）。低於區段下限→快追；區段內→慢慢逼近上限；待命在 10–14 km 間緩慢起伏
   if (S.swap < 0 || S.swap > 1.1) {
@@ -427,7 +430,7 @@ function step(dt) {
     if (S.otherY < -900) { S.otherY = 1e5; S.otherCool = stateName === 'waiting' ? 1e9 : 60; }
   }
   if (stateName !== 'waiting' && S.otherCool > 1e8) S.otherCool = 30;
-  S.lon += dt * (0.004 + 0.4 * ss(S.h, 15, 150));   // 度／秒：越高地球轉越快
+  S.lon += dt * 0.4 * ss(S.h, 15, 150);   // 度／秒：越高地球轉越快
   S.t += dt;
 }
 function applyLook() {
