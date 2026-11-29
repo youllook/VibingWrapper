@@ -1,0 +1,11 @@
+{
+  "name": "太空電梯",
+  "name_en": "Space Elevator",
+  "order": 64,
+  "entry": "index.html",
+  "enabled": false,
+  "bundled": false,
+  "description": "搭太空電梯從雲海一路爬上太空：Claude 每一輪工作就是一趟上升，執行時衝出大氣層、地球弧線浮現，等你時停在星空下。",
+  "description_en": "Ride a space elevator from the sea of clouds into orbit: each Claude turn is one ascent — punching through the atmosphere while it works, parked under the stars when it needs you.",
+  "tags": ["天空", "風格實驗"]
+}
