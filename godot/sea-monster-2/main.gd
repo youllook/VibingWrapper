@@ -819,7 +819,7 @@ func _step(dt: float) -> void:
 	env_res.tonemap_exposure = lerpf(1.1, 1.05, m)
 	var flinch := smoothstep(0.0, 0.15, flinch_t) * (1.0 - smoothstep(0.6, 3.5, flinch_t))
 	eye_mat.set_shader_parameter("pupil", pupil.v * (1.0 - 0.45 * flinch))
-	eye_mat.set_shader_parameter("lit", (0.25 + sun.light_energy / 1.7) * 0.9)
+	eye_mat.set_shader_parameter("lit", (0.25 + sun.light_energy / 1.7) * 0.62)
 	eye_mat.set_shader_parameter("sun_to", sun.global_transform.basis.z)
 	water_mat.set_shader_parameter("murk", m)
 	water_mat.set_shader_parameter("calm", clar)
