@@ -85,7 +85,7 @@ const float CAUS_TILE = 20.0;      // caustic net: metres per tile of the ripple
 const float CAUS_THIN = 7.0;
 const float CLEAR_K = 0.6;       // how much of the absorption the clear water over the risen squid takes away
 const vec3 GHOST = vec3(0.008, 0.045, 0.055);
-const float FACE_K = 1.6;         // how strongly a wave face leaning to / from the sun brightens / darkens
+const float FACE_K = 1.3;         // how strongly a wave face leaning to / from the sun brightens / darkens
 const int NL = 5;
 const vec4 RIP_A[NL] = vec4[](vec4(43.0, 0.45, 0.55, 0.06), vec4(21.0, -0.32, 0.68, 0.08), vec4(10.0, 0.58, 0.22, 0.10),
 	vec4(5.0, -0.18, 0.50, 0.12), vec4(2.5, 0.27, -0.14, 0.12));
@@ -219,7 +219,7 @@ void fragment() {
 	// swell and the ripples over the whole frame, and over the squid (taste loop 2026-12-02; mood over optics: from
 	// this height true Fresnel is a flat 2–3 %, so the mirror of the sky is steepened too)
 	float face = dot(normalize(normalize(swell_n) + vec3(-g.x, 0.0, -g.y) * 0.45).xz, normalize(L.xz));
-	col *= clamp(1.0 + FACE_K * face, 0.5, 1.8);
+	col *= clamp(1.0 + FACE_K * face, 0.68, 1.7);
 	float fres = 0.02 + 0.9 * pow(1.0 - max(dot(n, V), 0.0), 3.5);
 	float dim = mix(1.0, 0.75, murk);
 	float thin = clamp(crest * 1.5, 0.0, 1.0) * max(dot(-V, L) * 0.5 + 0.5, 0.0);
@@ -233,7 +233,7 @@ void fragment() {
 	// not the ripple map, whose tiling showed as a lattice of sparks)
 	float sp = vnoise(p * 9.0 + time * vec2(0.9, -0.6)) * vnoise(p * 15.0 - time * vec2(0.7, 0.8));
 	gl *= mix(0.35, 2.2, smoothstep(0.12, 0.5, sp));
-	col += vec3(1.0, 0.84, 0.62) * 2.2 * gl / (1.0 + gl);
+	col += vec3(1.0, 0.84, 0.62) * 1.5 * gl / (1.0 + gl);
 	// the hull on the water: its shadow thrown away from the sun, and a little foam along its sides
 	vec2 Lh = normalize(L.xz);
 	vec2 sb = bd + Lh * 0.9;
