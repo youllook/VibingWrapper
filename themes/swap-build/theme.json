@@ -1,0 +1,11 @@
+{
+  "name": "拆塔蓋城",
+  "name_en": "Swap Build",
+  "order": 66,
+  "entry": "index.html",
+  "enabled": true,
+  "bundled": false,
+  "description": "小溪兩岸，一座圓塔被一塊塊拆下來、飛過溪去蓋城；城永遠差最後一塊頂石，只好再拆城蓋回塔。Claude 工作時就這樣來回搬。",
+  "description_en": "Brick by brick a round tower flies across the creek to become a castle — which is always one keystone short, so it flies back again. That's Claude working.",
+  "tags": ["鄉村", "風格實驗"]
+}
