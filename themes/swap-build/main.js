@@ -191,7 +191,7 @@ const lantern = new THREE.Group();
   box.position.y = 1.15; lantern.add(pole, box); lantern.userData.box = box;
 }
 lantern.position.set(bridge.position.x + 1.5, 0, 3.4); scene.add(lantern);
-const lanternL = new THREE.PointLight(0xff9440, 0, 7, 1.4); lanternL.position.set(lantern.position.x, 1.2, lantern.position.z); scene.add(lanternL);
+const lanternL = new THREE.PointLight(0xff9440, 0, 4.2, 2); lanternL.position.set(lantern.position.x, 1.2, lantern.position.z); scene.add(lanternL);
 
 // 樹：第 0、1 輪都被說「削面低模」→ 第 2 輪換做法：樹冠改成葉片卡（透明葉簇貼圖的面片），法線朝樹冠外，
 // 打光像一團蓬鬆的葉子；中間塞一顆暗色實心擋住空洞。
@@ -755,7 +755,7 @@ function skyUpdate() {
   waterU.sunDir.value.copy(sun.position).normalize();
   // 第 2 輪：「燈籠是白色方塊、沒有暖光」「黃昏該亮了」→ 琥珀色、從傍晚就亮、加一圈暖光暈
   const lampOn = Math.max(night, h > 17.4 ? THREE.MathUtils.smoothstep(h, 17.4, 18.3) : 0);
-  lanternL.intensity = lampOn * 14; lantern.userData.box.material.emissiveIntensity = lampOn * 1.4;
+  lanternL.intensity = lampOn * 9; lantern.userData.box.material.emissiveIntensity = lampOn * 1.4;
   lanternHalo.material.opacity = lampOn * 0.55;
   // 後製調色：午後到黃昏最濃；夜裡偏冷、加月亮
   const gold = THREE.MathUtils.smoothstep(h, 14.5, 16.5) * (1 - THREE.MathUtils.smoothstep(h, 19.2, 20.2)) + 0.6 * THREE.MathUtils.smoothstep(h, 5.5, 6.5) * (1 - THREE.MathUtils.smoothstep(h, 8.5, 10));
