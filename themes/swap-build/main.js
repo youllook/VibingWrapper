@@ -154,6 +154,16 @@ for (let i = 0; i < 16; i++) {
   r.position.set(x, -0.05, z); r.scale.y = 0.6; r.rotation.set(rnd() * 3, rnd() * 3, 0); r.castShadow = r.receiveShadow = true; scene.add(r);
 }
 
+// 雲影：貼著地面的柔邊暗斑，慢慢往右飄（不是真的投影，邊緣才會軟）
+const cloudU = { c: { value: [0, 1, 2, 3].map(i => new THREE.Vector4(-24 + i * 13, -6 + i * 3.6, 3.4 + i * 0.8, 2.2 + (i % 2) * 0.8)) }, k: { value: 0.22 } };
+const cloudShade = new THREE.Mesh(groundGeo, new THREE.ShaderMaterial({
+  uniforms: cloudU, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  vertexShader: 'varying vec2 vp;void main(){vec4 w=modelMatrix*vec4(position,1.);vp=w.xz;gl_Position=projectionMatrix*viewMatrix*w;}',
+  fragmentShader: 'uniform vec4 c[4];uniform float k;varying vec2 vp;void main(){float a=0.;for(int i=0;i<4;i++){vec2 d=(vp-c[i].xy)/c[i].zw;float r=length(d)+.12*sin(d.x*3.+d.y*2.+float(i));a=max(a,1.-smoothstep(.45,1.,r));}gl_FragColor=vec4(.05,.07,.12,a*k);}',
+}));
+scene.add(cloudShade);
+const clouds = cloudU.c.value;
+
 // ---------- 兩種布局 ----------
 const S = 0.5, AX = -5.6, AZ = -0.4, BX = 5.8, BZ = -0.6;
 const B = [];
@@ -194,7 +204,8 @@ bricks.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(bricks);
 const baseC = [], tmpC = new THREE.Color(), warm = new THREE.Color(1.6, 1.0, 0.55);
 for (let i = 0; i < N; i++) {
   const h = Math.sin(i * 91.7) * 43758.5, r = h - Math.floor(h);
-  baseC.push(new THREE.Color().setHSL(0.085 + r * 0.03, 0.16 + r * 0.12, 0.66 + r * 0.14));
+  const r2 = Math.sin(i * 12.9898) * 43758.5 % 1, grey = Math.abs(r2) > 0.72;
+  baseC.push(new THREE.Color().setHSL(0.06 + r * 0.05, grey ? 0.05 + r * 0.06 : 0.14 + r * 0.18, 0.56 + Math.abs(r2) * 0.22));
   bricks.setColorAt(i, baseC[i]);
 }
 const brick = [];
@@ -223,7 +234,7 @@ function blueprint(side) {
   });
   const l = new THREE.LineSegments(g, m); l.frustumCulled = false; scene.add(l); return l;
 }
-const BP = blueprint('B');
+const BP = blueprint('B'), BPA = blueprint('A');
 // 頂石的空位：青色線框＋半透明光盒
 const ghost = new THREE.LineSegments(edgeGeo, new THREE.LineBasicMaterial({ color: 0x4ff2ff, transparent: true, depthWrite: false, fog: false }));
 const ghostFill = new THREE.Mesh(new THREE.BoxGeometry(S, S, S), new THREE.MeshBasicMaterial({ color: 0x4ff2ff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
@@ -254,9 +265,9 @@ function puff(p, n = 5) {
 }
 
 // ---------- 搬運 ----------
-const S_ = { t: 0, side: 'A', want: 'A', acc: 0, hold: 0, think: 0, bp: 0, reveal: -1, keyGlow: 0 };
+const S_ = { t: 0, side: 'A', want: 'A', acc: 0, hold: 0, think: 0, bp: 0, reveal: -1, keyGlow: 0, zoom: 0, waitT: 0, evNext: 8, wave: -99, miss: -99, loose: null };
 function count(side) { return occ[side].reduce((n, b, s) => n + (b >= 0 ? 1 : 0), 0); }
-function settledOn(side) { return ORDER[side].filter(s => occ[side][s] >= 0 && !brick[occ[side][s]].fly); }
+function settledOn(side) { return ORDER[side].filter(s => occ[side][s] >= 0 && !brick[occ[side][s]].fly && !brick[occ[side][s]].ev); }
 function launch(from, to) {
   const src = settledOn(from); if (!src.length) return false;
   const dst = ORDER[to].find(s => occ[to][s] < 0); if (dst === undefined) return false;
@@ -268,6 +279,38 @@ function launch(from, to) {
   b.fly.w.position.copy(p1); b.fly.w.material.opacity = 0;
   return true;
 }
+// ---------- 待命事件卡：鬆磚／人浪／想念城 ----------
+const EVENTS = ['loose', 'wave', 'miss'];
+function event(name) {
+  name = name || EVENTS[Math.floor(Math.random() * EVENTS.length)];
+  if (name === 'wave') S_.wave = S_.t;
+  else if (name === 'miss') S_.miss = S_.t;
+  else if (name === 'loose') {
+    const src = settledOn('A'); if (!src.length) return;
+    const bi = occ.A[src[src.length - 1 - Math.floor(Math.random() * 6)] ?? src[src.length - 1]], b = brick[bi];
+    const out = new THREE.Vector3(b.pos.x - AX, 0, b.pos.z - AZ).normalize();
+    b.ev = { t0: S_.t, from: b.pos.clone(), ground: new THREE.Vector3(b.pos.x + out.x * 1.3, S * 0.5 - 0.02, b.pos.z + out.z * 1.3), out, spin: Math.random() * 6, puffed: false };
+  }
+  return name;
+}
+const EVQ = new THREE.Quaternion(), EVA = new THREE.Vector3();
+// 回傳 true 表示這塊磚這一格由事件接管位置
+function looseBrick(b, i) {
+  const e = b.ev, k = S_.t - e.t0;
+  if (k < 0.45) { V.copy(e.from); EVA.set(e.out.z, 0, -e.out.x); Q.setFromAxisAngle(EVA, Math.sin(k * 40) * 0.08); return V; }
+  if (k < 1.15) {
+    const u = (k - 0.45) / 0.7;
+    V.lerpVectors(e.from, e.ground, u); V.y = e.from.y + (e.ground.y - e.from.y) * u * u + Math.sin(u * Math.PI) * 0.3;
+    EVA.set(e.out.z, 0, -e.out.x); Q.setFromAxisAngle(EVA, u * 2.4); return V;
+  }
+  if (!e.puffed) { e.puffed = true; puff(e.ground, 7); }
+  if (k < 3.2) { EVA.set(e.out.z, 0, -e.out.x); Q.setFromAxisAngle(EVA, 2.4); EVQ.setFromAxisAngle(EVA.set(0, 1, 0), e.spin); Q.premultiply(EVQ); return e.ground; }
+  // 回位：沿用一般飛行（線框先到）
+  b.ev = null; b.pos.copy(e.ground);
+  b.fly = { p0: e.ground.clone(), p1: e.from.clone(), t0: S_.t + 0.22, dur: 1.0, arc: 1.2, w: takeWire(), axis: new THREE.Vector3(0, 1, 0) };
+  b.fly.w.position.copy(e.from); b.fly.w.material.opacity = 0;
+  return e.ground;
+}
 const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), ONE = new THREE.Vector3(1, 1, 1), V = new THREE.Vector3();
 const top = { A: 0, B: 0 };
 function updateBricks() {
@@ -275,7 +318,8 @@ function updateBricks() {
   for (const b of brick) if (!b.fly) top[b.side] = Math.max(top[b.side], b.pos.y);
   for (let i = 0; i < N; i++) {
     const b = brick[i], f = b.fly; let p = b.pos; Q.identity();
-    if (f) {
+    if (b.ev) { p = looseBrick(b, i); }
+    else if (f) {
       const u = (S_.t - f.t0) / f.dur;
       // 線框：起飛前就出現在目的地（青），快落地時轉暖，落地後淡出
       const wu = THREE.MathUtils.clamp((S_.t - f.t0 + 0.22) / (f.dur + 0.22), 0, 1);
@@ -292,6 +336,11 @@ function updateBricks() {
         p = b.pos;
         if (fade <= 0) { f.w.visible = false; b.fly = null; }
       }
+    } else if (b.side === 'A' && b.pos.y > top.A - S * 0.6 && S_.t - S_.wave < 3) {
+      // 人浪：塔頂那圈依序跳起來，繞一圈
+      const ang = (Math.atan2(b.pos.z - AZ, b.pos.x - AX) + Math.PI) / (2 * Math.PI);
+      const d = (S_.t - S_.wave) / 2.4 - ang;
+      if (d > 0 && d < 0.12) { V.copy(b.pos); V.y += Math.sin(d / 0.12 * Math.PI) * 0.32; p = V; }
     } else if (S_.think > 0.01 && b.side === S_.side && b.pos.y > top[b.side] - S * 1.1) {
       // 思考：最上面那圈輪流被抬起來掂一掂
       V.copy(b.pos); V.y += S_.think * Math.max(0, Math.sin(S_.t * 3.1 + i * 2.39)) ** 6 * 0.35; p = V;
@@ -329,6 +378,7 @@ async function requestState() {
 }
 if (CONFIG.polling) { requestState(); setInterval(requestState, 1000); }
 
+const CB = new THREE.Vector3(), LB = new THREE.Vector3(), CP = new THREE.Vector3();
 function step(dt) {
   dt *= P.tscale;
   S_.t += dt;
@@ -339,7 +389,7 @@ function step(dt) {
     // 執行中：蓋好（城差頂石）就停一下讓頂石空位閃，再整批搬回去；塔蓋回來也停一下
     if (count(S_.want) === N && !flying) {
       S_.hold += dt;
-      if (S_.hold > (S_.want === 'B' ? 2.6 : 1.2)) { S_.want = S_.want === 'B' ? 'A' : 'B'; S_.hold = 0; }
+      if (S_.hold > (S_.want === 'B' ? 4.0 : 1.2)) { S_.want = S_.want === 'B' ? 'A' : 'B'; S_.hold = 0; }
     }
   } else S_.want = st.goal;
   const from = S_.want === 'A' ? 'B' : 'A';
@@ -354,8 +404,17 @@ function step(dt) {
   S_.think += ((st.think || 0) * (S_.side === 'A' ? 1 : 0) - S_.think) * k;
   S_.bp += ((st.bp || 0) - S_.bp) * k;
   S_.reveal = cur === 'overcast' ? Math.min(4.5, S_.reveal + dt * 0.9) : S_.reveal;
+  // 待命時隨機抽事件卡
+  if (cur === 'clear' && count('A') === N && !flying && !brick.some(b => b.ev)) { S_.evNext -= dt; if (S_.evNext <= 0) { event(); S_.evNext = 14 + Math.random() * 12; } }
+  else if (cur !== 'clear') S_.evNext = Math.max(S_.evNext, 8);
   BP.material.uniforms.alpha.value = S_.bp;
   BP.material.uniforms.reveal.value = S_.reveal;
+  const mk = S_.t - S_.miss;   // 想念城：只亮城的地基那一層
+  if (mk < 2.2 && S_.bp < 0.05) { BP.material.uniforms.reveal.value = 0.8; BP.material.uniforms.alpha.value = mk < 0.6 ? mk / 0.6 : 1 - (mk - 0.6) / 1.6; }
+  // 等你久等：塔原本的地基浮出淡線框
+  S_.waitT = cur === 'waiting' ? S_.waitT + dt : 0;
+  BPA.material.uniforms.alpha.value += ((S_.waitT > 45 && count('A') === 0 ? 0.7 : 0) - BPA.material.uniforms.alpha.value) * k * 0.5;
+  BPA.material.uniforms.reveal.value = 0.8; BPA.material.uniforms.time.value = S_.t;
   BP.material.uniforms.time.value = S_.t;
   // 頂石空位：城蓋滿（只差頂石）時閃
   const bFull = count('B') === N && !flying;
@@ -381,9 +440,16 @@ function step(dt) {
   waterU.time.value = S_.t;
   for (const [i, t] of trees.entries()) t.rotation.z = Math.sin(S_.t * 0.8 + i) * 0.012;
   skyUpdate();
-  // 鏡頭慢慢晃
-  cam.position.set(4.5 + Math.sin(S_.t * 0.05) * 0.5, 12.8, 26.5 + Math.cos(S_.t * 0.04) * 0.3);
-  cam.lookAt(0.4, 1.0, -0.9);
+  // 鏡頭慢慢晃；城差頂石時推近空位，久等時再拉回來「回頭看」塔的地基
+  const zt = keyOn ? (S_.waitT > 45 ? 0.25 : 1) : 0;
+  S_.zoom += (zt - S_.zoom) * (1 - Math.exp(-dt * 2.2));
+  const z = S_.zoom * S_.zoom * (3 - 2 * S_.zoom);
+  CB.set(4.5 + Math.sin(S_.t * 0.05) * 0.5, 12.8, 26.5 + Math.cos(S_.t * 0.04) * 0.3);
+  LB.set(0.4, 1.0, -0.9);
+  CP.copy(keyPos).add(CB.clone().sub(keyPos).multiplyScalar(0.55));
+  cam.position.lerpVectors(CB, CP, z);
+  cam.lookAt(V.lerpVectors(LB, keyPos, z * 0.85));
+  for (const c of clouds) { c.x += dt * 0.55; if (c.x > 28) c.x = -28; }
 }
 
 // ---------- 天色（跟真實時間或 ?day / ?night / ?hour=） ----------
@@ -461,4 +527,4 @@ function loop(now) {
 }
 requestAnimationFrame(loop);
 function jump(state, secs) { applyState(state); for (let i = 0; i < secs * 30; i++) step(1 / 30); draw(); }
-window.theme = { PARAMS: P, STATES, CONFIG, S: S_, AR, applyState, requestState, step, draw, jump, renderer, scene, cam, count };
+window.theme = { PARAMS: P, STATES, CONFIG, S: S_, AR, applyState, requestState, step, draw, jump, renderer, scene, cam, count, event };
