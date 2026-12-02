@@ -20,7 +20,7 @@
 | 檔案 | 內容 |
 |---|---|
 | `main.js` | 全部：太陽（顆粒＋日冕看板）、集能片（InstancedMesh，CPU 每格更新約 650 個矩陣）、地球（NASA 日夜貼圖、GEOS-5 雲圖）、大氣邊緣、星空、能量束 |
-| `textures/` | NASA Blue Marble／Black Marble、NASA SVS GEOS-5 雲量（公有領域） |
+| `textures/` | NASA Blue Marble／Black Marble、NASA SVS GEOS-5 雲量（公有領域）。`*_hr.webp`＝鏡頭底下那片的高解析：BMNG 2004-08 D1（含海底地形）裁東經 102–158°、北緯 4–22°，1 km；Black Marble 2016 D1 同範圍 2 km（NASA Earth Observatory／Joshua Stevens，VIIRS 資料 Miguel Román, NASA GSFC） |
 
 ## 網址參數
 `?state=storm` 固定狀態、`?cap=0.5` 固定捕獲量、`?res=1` 全解析度（預設 0.5，另有自動解析度）、`?tscale=6` 狀態變化快轉。

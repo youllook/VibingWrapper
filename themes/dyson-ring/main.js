@@ -281,10 +281,11 @@ RINGS.forEach((r) => {
 const texL = new THREE.TextureLoader();
 const ltex = (f, srgb = true) => { const t = texL.load('textures/' + f); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
 const earthMat = new THREE.ShaderMaterial({
-  uniforms: { ...U, day: { value: ltex('earth_day_4k.webp') }, lights: { value: ltex('earth_night_4k.webp') }, clouds: { value: ltex('clouds_4k.webp', false) }, spinC: { value: 0 }, eSunO: { value: new THREE.Vector3() } },
+  uniforms: { ...U, day: { value: ltex('earth_day_4k.webp') }, lights: { value: ltex('earth_night_4k.webp') }, clouds: { value: ltex('clouds_4k.webp', false) }, spinC: { value: 0 }, eSunO: { value: new THREE.Vector3() },
+    dayHR: { value: ltex('earth_day_hr.webp') }, litHR: { value: ltex('earth_night_hr.webp') }, hrBox: { value: new THREE.Vector4(102, 158, 4, 22) } },
   vertexShader: VS,
   fragmentShader: `${FH}${NOISE}
-    uniform sampler2D day, lights, clouds; uniform float spinC; uniform vec3 eSunO;
+    uniform sampler2D day, lights, clouds, dayHR, litHR; uniform float spinC; uniform vec3 eSunO; uniform vec4 hrBox;
     // 質感第 1 輪：雲圖只當大尺度覆蓋率，細節靠程式積雲（近看不糊）
     float cloudD(vec3 n, float cm){
       vec3 q=n+vec3(time*0.00002,0.,0.);
@@ -300,6 +301,11 @@ const earthMat = new THREE.ShaderMaterial({
       vec3 n=normalize(vO); float lat=asin(clamp(n.y,-1.,1.)), lon=atan(-n.z,n.x);
       vec2 uv=vec2((lon+PI)/(2.*PI), 0.5+lat/PI);
       vec3 col=texture2D(day,uv).rgb; vec3 lit=texture2D(lights,uv).rgb;
+      // 質感第 7 輪：鏡頭底下那一片用 NASA 1 km 實拍（全球 4K 約 10 km 一像素，近看糊）；邊緣淡回全球圖
+      vec2 hu=vec2((degrees(lon)-hrBox.x)/(hrBox.y-hrBox.x), (degrees(lat)-hrBox.z)/(hrBox.w-hrBox.z));
+      float hw=smoothstep(0.,0.05,hu.x)*smoothstep(1.,0.95,hu.x)*smoothstep(0.,0.1,hu.y)*smoothstep(1.,0.9,hu.y);
+      vec3 cH=texture2D(dayHR,clamp(hu,0.,1.)).rgb;
+      lit=mix(lit, texture2D(litHR,clamp(hu,0.,1.)).rgb, hw);
       vec3 Lt=normalize(eSunO-n*dot(eSunO,n));
       float cm=texture2D(clouds, uv+vec2(spinC,0.)).r;
       float dn=cloudD(n,cm);
@@ -311,6 +317,8 @@ const earthMat = new THREE.ShaderMaterial({
       vec2 wp=(vec2(fbm(n*240.),fbm(n*240.+7.3))-0.5)*vec2(3.2/4096.,3.2/2048.)+(vec2(vn(n*1200.),vn(n*1200.+3.1))-0.5)*vec2(0.9/4096.,0.9/2048.);
       vec3 cw=texture2D(day,uv+wp).rgb;
       float water=smoothstep(0.40,0.48,cw.b/(cw.r+cw.g+cw.b+1e-3));       // 質感第 2 輪：海岸線碎形（扭曲取樣位置）
+      float waterH=max(smoothstep(0.36,0.44,cH.b/(cH.r+cH.g+cH.b+1e-3)), 1.-smoothstep(0.006,0.016,dot(cH,vec3(.3,.59,.11))));   // 高解析：真的海岸線（極暗的深海像素也算海，不然變黑點）
+      water=mix(water, waterH, hw);
       vec3 cb=texture2D(day,uv,3.5).rgb; float shallow=1.-smoothstep(0.45,0.62,cb.b/(cb.r+cb.g+cb.b+1e-3));   // 近岸淺水   // 質感第 1 輪：海岸線碎形、銳利
       float rough=fbm(n*330.+vn(n*60.)*1.5);                                        // 山脊、谷地
       float lum=dot(col,vec3(.3,.59,.11));
@@ -319,8 +327,12 @@ const earthMat = new THREE.ShaderMaterial({
       float ridge=1.-abs(fbm(n*1100.)*2.-1.);
       float rough2=fbm((n+Lt*0.0009)*330.+vn(n*60.)*1.5);
       float relief=clamp(1.+(rough2-rough)*9.,0.4,1.6);                 // 山坡受光面亮、背光面暗
-      vec3 land=hue*0.75*(0.6+0.7*rough)*(0.85+0.3*pow(ridge,3.))*relief*mix(vec3(0.7,0.95,0.7), vec3(1.2,1.05,0.85), smoothstep(0.5,0.75,rough));   // 谷地深綠、高地褐
+      vec3 landProc=hue*0.75*(0.6+0.7*rough)*(0.85+0.3*pow(ridge,3.))*relief*mix(vec3(0.7,0.95,0.7), vec3(1.2,1.05,0.85), smoothstep(0.5,0.75,rough));   // 谷地深綠、高地褐
+      float lumH=dot(cH,vec3(.3,.59,.11));
+      vec3 landH=mix(vec3(lumH), cH, 0.7)*vec3(1.05,1.,0.9)*1.15*(0.9+0.2*rough);   // 高解析：實拍的山脈、河谷，稍微降飽和
+      vec3 land=mix(landProc, landH, hw);
       shallow*=smoothstep(0.25,0.75,fbm(n*500.));
+      shallow=mix(shallow, smoothstep(0.14,0.34,cH.b)*0.55, hw);   // 高解析：海底地形，只有最淺的礁、灘才偏青
       vec3 sea=mix(vec3(0.015,0.05,0.12), vec3(0.07,0.2,0.22), shallow*0.85)*(0.9+0.2*vn(n*300.));   // 第 4 輪：深藍海，淺灘寬窄不一   // 灰藍海，近岸一圈淺水青
       col=mix(land, sea, water);
       vec3 c=col*(0.03+2.0*dif)*(1.-0.85*cs*(1.-cl));
@@ -552,7 +564,7 @@ function step(dt) {
   U.dim.value = 1 - 0.985 * cover;
   U.time.value = S.t;
   earthMat.uniforms.spinC.value = S.t * 0.0004;
-  earth.rotation.y = -0.7 + S.t * 0.0012;
+  earth.rotation.y = -0.7 + 0.30 * Math.sin(S.t * 2 * Math.PI / 10800);   // 質感第 7 輪：在高解析區上方來回漂（±17°、3 小時一趟）
   earth.updateMatrixWorld(); earthMat.uniforms.eSunO.value.copy(U.eSun.value).applyQuaternion(earth.getWorldQuaternion(_q).invert());
   sunL.intensity = 3.0 * (1 - 0.85 * cover);
   updateRings();
