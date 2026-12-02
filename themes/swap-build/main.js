@@ -311,7 +311,7 @@ const STATES = {
   overcast: { label: '思考', rate: 10, goal: 'A', think: 1, bp: 1 },
   storm:    { label: '執行', rate: 9, goal: 'loop' },
   clearing: { label: '收尾', rate: 6, goal: 'A' },
-  waiting:  { label: '等你', rate: 16, goal: 'B', key: 1 },
+  waiting:  { label: '等你', rate: 28, goal: 'B', key: 1 },
 };
 const CONFIG = { polling: !q.has('state'), clockHours: q.has('day') ? 10.5 : q.has('night') ? 22 : q.has('hour') ? +q.get('hour') : null };
 let cur = null;
