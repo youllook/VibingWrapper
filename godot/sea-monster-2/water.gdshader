@@ -220,6 +220,7 @@ void fragment() {
 	// this height true Fresnel is a flat 2–3 %, so the mirror of the sky is steepened too)
 	float face = dot(normalize(normalize(swell_n) + vec3(-g.x, 0.0, -g.y) * 0.45).xz, normalize(L.xz));
 	col *= clamp(1.0 + FACE_K * face, 0.68, 1.7);
+	col += vec3(0.004, 0.010, 0.017);   // the sea is never black: skylight scattered in the top of the water
 	float fres = 0.02 + 0.9 * pow(1.0 - max(dot(n, V), 0.0), 3.5);
 	float dim = mix(1.0, 0.75, murk);
 	float thin = clamp(crest * 1.5, 0.0, 1.0) * max(dot(-V, L) * 0.5 + 0.5, 0.0);
