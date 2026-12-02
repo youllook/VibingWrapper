@@ -342,10 +342,13 @@ func _make_kraken(scale_v: Vector3, pose: Basis) -> Dictionary:
 	# wet skin: the GLB's colour/normal/roughness, a little glossier, plus a clear wet film (one material for all of them)
 	if skin_mat == null:
 		skin_mat = (body.mesh.surface_get_material(0) as StandardMaterial3D).duplicate()
-		skin_mat.roughness = 0.55
+		# under water nothing glints: the wet film is the sea's own surface now (taste loop 2026-12-02: the hard cyan
+		# highlights read as a model lit in air)
+		skin_mat.roughness = 0.8
+		skin_mat.metallic_specular = 0.2
 		skin_mat.clearcoat_enabled = true
-		skin_mat.clearcoat = 0.6
-		skin_mat.clearcoat_roughness = 0.18
+		skin_mat.clearcoat = 0.12
+		skin_mat.clearcoat_roughness = 0.4
 	body.material_override = skin_mat
 	var ey := []
 	for n in ["eye_L", "eye_R"]:
@@ -808,7 +811,7 @@ func _step(dt: float) -> void:
 	env_res.tonemap_exposure = lerpf(1.1, 0.95, m)
 	var flinch := smoothstep(0.0, 0.15, flinch_t) * (1.0 - smoothstep(0.6, 3.5, flinch_t))
 	eye_mat.set_shader_parameter("pupil", pupil.v * (1.0 - 0.45 * flinch))
-	eye_mat.set_shader_parameter("lit", 0.25 + sun.light_energy / 1.7)
+	eye_mat.set_shader_parameter("lit", (0.25 + sun.light_energy / 1.7) * 0.7)
 	eye_mat.set_shader_parameter("sun_to", sun.global_transform.basis.z)
 	water_mat.set_shader_parameter("murk", m)
 	water_mat.set_shader_parameter("calm", clar)
