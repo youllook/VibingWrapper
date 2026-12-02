@@ -48,8 +48,8 @@ const RIDGE_MAT = () => new THREE.ShaderMaterial({
         alb *= 0.8 + 0.4*texture2D(uNoise, vec2(row*0.37, floor((vW.x*0.8 + vW.z*0.6)/2.6 + row*0.5)*0.21)).r;
         alb = mix(alb, vec3(0.12,0.13,0.08), smoothstep(0.6, 0.9, tx)*0.5);   // 苔痕
       }
-      if (uStone > 1.5) alb = vec3(0.02,0.02,0.025);   // 窗洞
-      vec3 col = alb*(uSunCol*vec3(1.12,0.96,0.8)*max(dot(n,uSun),0.)*1.45 + uAmbCol*vec3(0.85,0.92,1.15)*(0.32+0.38*n.y + 0.35*step(0.5, uStone)));   // 向光面暖亮、背光面冷暗（質感迴圈第 1 輪）
+      if (uStone > 1.5) alb = vec3(0.07,0.065,0.06);   // 窗洞
+      vec3 col = alb*(uSunCol*vec3(1.12,0.96,0.8)*max(dot(n,uSun),0.)*1.45 + uAmbCol*vec3(0.85,0.92,1.15)*(0.32+0.38*n.y + 0.15*step(0.5, uStone)));   // 向光面暖亮、背光面冷暗（質感迴圈第 1 輪）
       col = mix(col, mix(uFogCol, uFogSun, 0.55)*1.05, (1. - smoothstep(0.02, 0.38, vH))*0.6*(1. - uStone));   // 山腳被暖霧吃掉
       gl_FragColor = vec4(applyFog(col, vW), 1.);
     }`,
@@ -95,8 +95,8 @@ export function makeLandscape(noise) {
   add(new THREE.ConeGeometry(6, 9, 8), 3, by + TH + 24.5, -2);
   // 窗：朝鏡頭那一面的細長窗洞（質感迴圈第 2 輪）
   const win = RIDGE_MAT(); win.uniforms.uStone.value = 2;
-  for (const [y, a] of [[30, 0.25], [46, -0.15], [62, 0.35], [76, 0.0], [52, 0.9]]) {
-    const r = 11 - (y - by) / TH * 2.6 + 0.1, geo = new THREE.BoxGeometry(1.6, 4.2, 1.4);
+  for (const [y, a] of [[44, -0.15], [74, 0.1]]) {
+    const r = 11 - (y - by) / TH * 2.6 + 0.1, geo = new THREE.BoxGeometry(1.1, 3.4, 1.4);
     geo.setAttribute('aH', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count), 1));
     const m = new THREE.Mesh(geo, win); m.position.set(Math.sin(a) * r, y, Math.cos(a) * r); m.rotation.y = a; m.frustumCulled = false; tower.add(m);
   }
@@ -123,7 +123,7 @@ export function makeCloudPass(noise) {
       ${LIGHT_GLSL}
       uniform sampler2D uDepth; uniform sampler3D uNoise3;
       uniform mat4 uProjInv, uCamWorld; uniform vec2 uNearFar, uCloudOff, uMistOff;
-      uniform float uCover, uDark, uNearMask, uMistTop, uFrame, uD, uCd, uFlash;
+      uniform float uCover, uNearMask, uMistTop, uFrame, uD, uCd, uFlash;
       uniform vec3 uSkyHor;
       varying vec2 vUv;
       const float BASE = 300., TOP = 1150.;

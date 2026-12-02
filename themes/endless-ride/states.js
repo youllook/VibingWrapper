@@ -8,7 +8,7 @@ const KEYS = { 0: 'absent', 1: 'clear', 2: 'overcast', 3: 'storm', 4: 'clearing'
 // speed 公尺/秒；w 鏡頭寬度；cover 雲量；dark 雲變暗；mist 低霧；wind 風；part 粒子比例；streak 殘影倍率；
 // sun 主光倍率；dusk 往黃昏色偏；look 回頭；exposure 曝光；sat 飽和度；wet 路面反光
 export const PARAMS = {
-  absent:   { speed: 0,  w: 0,    cover: 0.40, dark: 0.05, mist: 0.50, wind: 0.25, part: 0.35, streak: 1.0, sun: 0.9,  dusk: 0.7, look: 0, exposure: 0.95, sat: 0.8, wet: 0 },
+  absent:   { speed: 0,  w: 0,    cover: 0.40, dark: 0.05, mist: 0.50, wind: 0.25, part: 0.35, streak: 1.0, sun: 0.9,  dusk: 0.5, look: 0, exposure: 0.85, sat: 0.8, wet: 0 },
   clear:    { speed: 13, w: 0.15, cover: 0.50, dark: 0,    mist: 0.25, wind: 0.5,  part: 0.55, streak: 1.2, sun: 1.0,  dusk: 0, look: 0, exposure: 1.0,  sat: 0.9, wet: 0 },
   overcast: { speed: 10, w: 0.30, cover: 0.74, dark: 0.35, mist: 0.85, wind: 0.65, part: 0.6,  streak: 1.2, sun: 0.42, dusk: 0, look: 0, exposure: 1.0,  sat: 0.85, wet: 0.15 },
   storm:    { speed: 24, w: 0.60, cover: 0.95, dark: 0.95, mist: 0.65, wind: 1.6,  part: 1.0,  streak: 2.4, sun: 0.24, dusk: 0, look: 0, exposure: 1.08, sat: 0.72, wet: 0.7 },

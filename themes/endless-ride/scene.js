@@ -106,7 +106,7 @@ function tick(dt) {
   U.uFogCol.value.copy(pal.fog).lerp(tmp.set(0.36, 0.40, 0.46).multiplyScalar(fogL * 1.3), c.dark * 0.85).multiplyScalar(1 - 0.25 * c.dark);
   U.uFogSun.value.copy(pal.fogSun).multiplyScalar(0.6 + 0.4 * Math.min(1.2, c.sun)).lerp(U.uFogCol.value, c.dark * 0.8);
   U.uFogDen.value = 0.00018 + 0.0006 * c.mist + 0.0006 * c.dark;   // 質感迴圈第 1 輪：遠山別被洗灰
-  U.uMist.value = c.mist;
+  U.uMist.value = c.mist; U.uDark.value = c.dark;
   const su = sky.material.uniforms;
   su.uSkyTop.value.copy(pal.top).lerp(tmp.set(0.2, 0.23, 0.28).multiplyScalar(lum(pal.top) * 3), Math.min(1, c.dark * 1.05));
   su.uSkyHor.value.copy(pal.hor).lerp(U.uFogCol.value, c.dark * 0.8 + 0.1);
