@@ -67,12 +67,16 @@ export function makeRider() {
   add(new THREE.BoxGeometry(0.17, 0.09, 0.06), mat.helmet, V(0, 0.04, -0.11), head);              // 下巴護罩
   const arms = [-1, 1].map(s => ({ s, up: limb(mat.jacket, 0.052), lo: limb(mat.jacket, 0.045), hand: add(new THREE.SphereGeometry(0.055, 8, 6), mat.glove, V(0, 0, 0)) }));
   const legs = [-1, 1].map(s => ({ s, up: limb(mat.pants, 0.075), lo: limb(mat.pants, 0.058), boot: add(new THREE.BoxGeometry(0.1, 0.09, 0.25), mat.boot, V(0, 0, 0)) }));
-  // 圍巾：9 節的帶子，每格在 CPU 更新
-  const SN = 9, sPos = new Float32Array((SN + 1) * 2 * 3), sIdx = [];
-  for (let i = 0; i < SN; i++) { const a = i * 2; sIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  // 旗子：插在後架行李右側的細桿＋一面黃三角旗（FU×FV 格的布，每格在 CPU 更新）。原本是安全帽後的黃圍巾（2026-12-02 用戶改）
+  const POLE_A = V(0.17, 0.92, 0.78), POLE_B = V(0.2, 1.78, 0.86), FL = 0.42, FH = 0.26;
+  const pole = limb(mat.metal, 0.007, POLE_A, POLE_B);
+  const poleTip = add(new THREE.SphereGeometry(0.014, 8, 6), mat.metal, POLE_B);
+  const FU = 12, FV = 5, sPos = new Float32Array((FU + 1) * (FV + 1) * 3), sIdx = [];
+  for (let i = 0; i < FU; i++) for (let j = 0; j < FV; j++) { const a = i * (FV + 1) + j, b = a + FV + 1; sIdx.push(a, b, a + 1, b, b + 1, a + 1); }
   const sGeo = new THREE.BufferGeometry(); sGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3)); sGeo.setIndex(sIdx);
-  const scarf = new THREE.Mesh(sGeo, mat.scarf); scarf.frustumCulled = false; lean.add(scarf);
-  const collar = add(new THREE.TorusGeometry(0.075, 0.035, 6, 12), mat.scarf, V(0, 0.585, 0), torso); collar.rotation.x = Math.PI / 2;
+  const flag = new THREE.Mesh(sGeo, mat.scarf); flag.frustumCulled = false; lean.add(flag);
+  const flagParts = [pole, poleTip, flag];
+  const collar = add(new THREE.TorusGeometry(0.075, 0.035, 6, 12), mat.jacket, V(0, 0.585, 0), torso); collar.rotation.x = Math.PI / 2;
 
   // ── 真機車（Tripo H3.5 → Blender 切出前後輪、減面、換成本檔座標：軸距 1.30、輪徑 0.31、車頭 -Z）──
   // 尾燈、頭燈仍用上面的發光件，只是縮小移到模型燈罩前面，煞車／夜間照樣會亮。
@@ -104,13 +108,13 @@ export function makeRider() {
   const RT = { hipY: 0.92, hipZ: 0.22, wrist: V(0.31, 1.085, -0.2), peg: V(0.2, 0.37, 0.15) };   // 真騎士的落點（騎士座標）
   function attachRider(model) {
     const r = makeRiderRig(model); if (!r) return false;
-    for (const o of lean.children) if (!boxBike.includes(o) && o !== scarf && !Object.values(glb).includes(o)) o.visible = false;
+    for (const o of lean.children) if (!boxBike.includes(o) && !flagParts.includes(o) && !Object.values(glb).includes(o)) o.visible = false;
     lean.add(r.rig); rig = r; collar.visible = false;
     RT.peg.y = 0.29 + r.ankleH;
     return true;
   }
 
-  const a = V(0, 0, 0), b = V(0, 0, 0), c = V(0, 0, 0), e = V(0, 0, 0), sw = V(0, 0, 0), eu = new THREE.Euler();
+  const a = V(0, 0, 0), b = V(0, 0, 0), c = V(0, 0, 0), e = V(0, 0, 0), sw = V(0, 0, 0), nw = V(0, 0, 0), eu = new THREE.Euler();
   const st = { look: 0, stop: 0, flap: 0 };
   function update(dt, t, o) {   // o: { dist, speed, yaw, pitch, roll, look(0/1 目標), wind, tail }
     const k = x => 1 - Math.exp(-x * dt);
@@ -151,16 +155,20 @@ export function makeRider() {
       J.torsoQ.copy(torso.quaternion); J.headQ.copy(head.quaternion);
       rig.pose(J);
     }
-    // 圍巾：停著垂下，越快越往後飄
-    const stream = Math.min(1, o.speed / 12 + o.wind * 0.12), amp = 0.02 + 0.07 * stream + 0.03 * o.wind;
-    st.flap += dt * (3 + 14 * stream);
-    a.set(0.05, 0.56, 0.1).applyMatrix4(torso.matrix);
-    sw.set(0.05 * o.wind, -1 + stream * 1.12, 0.12 + stream).normalize();
-    for (let i = 0; i <= SN; i++) {
-      const u = i / SN, wv = Math.sin(st.flap - i * 0.85) * amp * u, wv2 = Math.cos(st.flap * 0.8 - i * 0.6) * amp * u;
-      const px = a.x + sw.x * u * 0.62 + wv, py = a.y + sw.y * u * 0.62 + wv2 - u * u * 0.12 * stream, pz = a.z + sw.z * u * 0.62;
-      const w = 0.05 * (1 - u * 0.35);
-      sPos.set([px - w * 0.8, py + w * 0.6, pz, px + w * 0.8, py - w * 0.6, pz], i * 6);
+    // 旗子：停著沿桿垂下，越快越往後飄；側風把它往右後推，從追焦鏡頭看得到旗面
+    const stream = Math.min(1, o.speed / 12 + o.wind * 0.18), amp = 0.012 + 0.05 * stream + 0.02 * o.wind;
+    st.flap += dt * (2.5 + 13 * stream);
+    sw.set(0.35 + 0.3 * Math.min(o.wind, 1.5), -1.25 + stream * 1.25, 0.15 + stream).normalize();   // 布往哪裡飄
+    nw.set(sw.z, 0, -sw.x).normalize();                                                              // 布面法線方向（擺動用）
+    for (let i = 0; i <= FU; i++) {
+      const u = i / FU, wv = Math.sin(st.flap - i * 0.9) * amp * u * (0.6 + 0.4 * u), sag = u * u * 0.06 * (1 - stream * 0.6);
+      for (let j = 0; j <= FV; j++) {
+        const v = j / FV, h = FH * (1 - u * 0.85) * v;                                              // 三角旗：越往尾端越窄
+        const k = (i * (FV + 1) + j) * 3, wv2 = Math.cos(st.flap * 0.7 - i * 0.5 + j * 0.4) * amp * 0.35 * u;
+        sPos[k] = POLE_B.x + sw.x * u * FL + nw.x * (wv + wv2);
+        sPos[k + 1] = POLE_B.y - 0.03 - h + sw.y * u * FL - sag;
+        sPos[k + 2] = POLE_B.z + sw.z * u * FL + nw.z * (wv + wv2);
+      }
     }
     sGeo.attributes.position.needsUpdate = true; sGeo.computeVertexNormals();
     mat.tail.emissiveIntensity = o.tail;

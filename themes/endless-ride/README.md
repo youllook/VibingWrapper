@@ -27,7 +27,7 @@
 
 - 來源：Codex 生成 A-pose 參考圖 `shots/tripo-input/rider_apose.png`（prompt 在 `prompt_rider_apose.md`）→ Tripo H3.5（4K PBR）→ 重拓撲三角 2 萬面 → 自動綁骨架 Humanoid／Mixamo（含手指）→ 匯出 GLB 2K。
 - `rider-rig.js` 的 `makeRiderRig()`（改寫自 skate-ride 的 skater.js）：不做動畫片段，積木騎士照算骨盆、上身、頭的轉動與手、腳落點，
-  軀幹分攤到 Hips／Spine×3／Neck／Head，手臂、腿用兩節骨 IK；手指依「握把」程度一起彎；積木騎士藏起來，黃圍巾飄帶保留。
+  軀幹分攤到 Hips／Spine×3／Neck／Head，手臂、腿用兩節骨 IK；手指依「握把」程度一起彎；積木騎士藏起來。後架行李右側插一支細桿＋黃三角旗（rider.js，布每格在 CPU 更新：騎行往右後飄、停車沿桿垂下；2026-12-02 取代原本安全帽後的黃圍巾）。
 - 落點在 `rider.js` 的 `RT`：髖 (0, 0.92, 0.22)、手腕 (±0.31, 1.085, −0.2)、腳踝在腳踏上方；停車時左腳放地上、回頭時左手搭大腿。
 
 ## 狀態對照
