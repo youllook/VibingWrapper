@@ -23,10 +23,10 @@ uniform vec4 wa[10];                      // per wave: direction x, z; wavenumbe
 uniform vec4 wb[10];                      // per wave: Gerstner q; angular speed; phase
 
 // deep water / in-scatter, at rest and murky
-uniform vec3 deep_clear = vec3(0.016, 0.068, 0.140);
-uniform vec3 deep_murk = vec3(0.020, 0.062, 0.112);
-uniform vec3 scatter_clear = vec3(0.014, 0.075, 0.130);
-uniform vec3 scatter_murk = vec3(0.016, 0.062, 0.105);
+uniform vec3 deep_clear = vec3(0.018, 0.072, 0.116);
+uniform vec3 deep_murk = vec3(0.024, 0.070, 0.090);
+uniform vec3 scatter_clear = vec3(0.018, 0.080, 0.112);
+uniform vec3 scatter_murk = vec3(0.022, 0.074, 0.092);
 uniform vec3 absorb = vec3(0.16, 0.06, 0.045);   // per metre: red goes first
 uniform vec3 sky_h = vec3(0.42, 0.56, 0.70);   // sea3d's sky, horizon and zenith
 uniform vec3 sky_z = vec3(0.10, 0.24, 0.44);
@@ -81,10 +81,10 @@ float fbm(vec2 p) {
 // surface slope: the ripple map sampled once per layer, each layer its own tile size (m), drift (m/s), rms slope and
 // rotation, so the layers slide across each other and the interference keeps changing (2026-10-27: replaces three
 // evaluations of 12-octave noise per pixel, which cost ~27 ms a frame on the UHD 630)
-const float CAUS_TILE = 20.0;      // caustic net: metres per tile of the ripple map, and how thin its lines are
-const float CAUS_THIN = 7.0;
+const float CAUS_TILE = 30.0;      // caustic net: metres per tile of the ripple map, and how thin its lines are
+const float CAUS_THIN = 3.4;
 const float CLEAR_K = 0.6;       // how much of the absorption the clear water over the risen squid takes away
-const vec3 GHOST = vec3(0.008, 0.045, 0.055);
+const vec3 GHOST = vec3(0.016, 0.085, 0.088);
 const float FACE_K = 1.3;         // how strongly a wave face leaning to / from the sun brightens / darkens
 const int NL = 5;
 const vec4 RIP_A[NL] = vec4[](vec4(43.0, 0.45, 0.55, 0.06), vec4(21.0, -0.32, 0.68, 0.08), vec4(10.0, 0.58, 0.22, 0.10),
@@ -108,7 +108,7 @@ vec2 wave_slope(vec2 p, vec2 gust, float fw, out float lost) {
 		vec2 sl = (texture(ripple, (q + A.yz * time) / A.x).rg - 0.5) * 8.0 * rms * keep;
 		g += vec2(cs.x * sl.x + cs.y * sl.y, -cs.y * sl.x + cs.x * sl.y);   // back to the world's axes
 	}
-	return g * (1.0 - 0.4 * calm);
+	return g * (1.0 - 0.25 * calm);
 }
 // the world point behind a screen position, from the depth buffer
 vec3 world_at(vec2 uv, float dz, mat4 inv_proj, mat4 inv_view) {
@@ -167,15 +167,15 @@ void fragment() {
 		vec3 tr = exp(-absorb * (1.0 - CLEAR_K * clear_here) * depth_below * slant);
 		thru = seen * tr;
 		tb = tr.b;
-		shade = smoothstep(4.0, 10.0, depth_below) * (1.0 - smoothstep(45.0, 58.0, depth_below)) * (1.0 - clear_here);
-		ghost = smoothstep(1.0, 4.0, depth_below) * exp(-depth_below / 9.0);
+		shade = smoothstep(9.0, 17.0, depth_below) * (1.0 - smoothstep(45.0, 58.0, depth_below)) * (1.0 - clear_here);
+		ghost = smoothstep(1.0, 4.0, depth_below) * exp(-depth_below / 7.0);
 	}
 	if (below > 0.5) {
 		vec2 cp = below_w.xz + drift;
 		float c1 = texture(ripple, cp / CAUS_TILE + vec2(time * 0.011, time * 0.008)).r;
 		float c2 = texture(ripple, cp / CAUS_TILE * 1.37 + vec2(-time * 0.009, time * 0.013) + 0.37).g;
-		caus = pow(clamp(1.0 - abs(c1 + c2 - 1.0) * CAUS_THIN, 0.0, 1.0), 2.0) * exp(-depth_below / 6.5) * smoothstep(0.3, 1.5, depth_below);
-		float spread = 0.0025 + clamp(min(depth_below, 30.0) * 0.0006, 0.0, 0.012);
+		caus = pow(clamp(1.0 - abs(c1 + c2 - 1.0) * CAUS_THIN, 0.0, 1.0), 2.5) * exp(-depth_below / 6.5) * smoothstep(0.3, 1.5, depth_below);
+		float spread = 0.0025 + clamp(min(depth_below, 40.0) * 0.0006, 0.0, 0.015);
 		float ang = hash(FRAGCOORD.xy) * 6.2832;
 		vec2 asp = vec2(VIEWPORT_SIZE.y / VIEWPORT_SIZE.x, 1.0);
 		float wsum = 1.0;
@@ -189,8 +189,8 @@ void fragment() {
 			vec3 tr = exp(-absorb * (1.0 - CLEAR_K * ch) * d * slant);
 			thru += texture(screen_tex, uv).rgb * tr;
 			tb += tr.b;
-			shade += smoothstep(4.0, 10.0, d) * (1.0 - smoothstep(45.0, 58.0, d)) * (1.0 - ch);
-			ghost += smoothstep(1.0, 4.0, d) * exp(-d / 9.0);
+			shade += smoothstep(9.0, 17.0, d) * (1.0 - smoothstep(45.0, 58.0, d)) * (1.0 - ch);
+			ghost += smoothstep(1.0, 4.0, d) * exp(-d / 7.0);
 			wsum += 1.0;
 		}
 		thru /= wsum;
@@ -200,15 +200,15 @@ void fragment() {
 	}
 	float path = depth_below * slant;
 	thru /= 1.0 + 1.6 * max(thru.g, thru.b);   // its pale blotches would come through as glowing cyan: a soft knee
-	thru *= 1.0 + caus * vec3(1.7, 1.3, 0.8);
-	vec3 col = thru + scatter_col * (1.0 - exp(-0.08 * path)) * (1.0 - tb * 0.5);
-	col += vec3(0.085, 0.055, 0.025) * caus * (0.4 + 0.6 * calm) * mix(1.0, 0.6, murk);
+	thru *= 1.0 + caus * vec3(1.9, 1.8, 1.6);
+	vec3 col = thru + scatter_col * (1.0 - exp(-0.12 * path)) * (1.0 - tb * 0.5);
+	col += vec3(0.040, 0.050, 0.046) * caus * (0.4 + 0.6 * calm) * mix(1.0, 0.7, murk);
 	col = mix(deep_col, col, clamp(tb * 1.25, 0.0, 1.0));
 	// a pale body in the half-dark: between the shadow far down and its own colour at the top it is a blue-green ghost
-	col += GHOST * ghost * mix(1.0, 0.7, murk) * (1.0 - 0.45 * calm);
+	col += GHOST * ghost * mix(1.0, 0.7, murk) * (1.0 - 0.75 * calm);
 	// something big below shades the water over it (mood over optics): while the squid is deep it reads as a dark
 	// mass, not as nothing; near the surface its own colour takes over
-	col *= 1.0 - 0.7 * shade;   // gone once it is up: then the water over it clears instead
+	col *= 1.0 - 0.68 * shade;   // gone once it is up: then the water over it clears instead
 	// big slow patches of darker / lighter water
 	col *= 0.8 + 0.4 * slow.z;
 
@@ -221,7 +221,7 @@ void fragment() {
 	float face = dot(normalize(normalize(swell_n) + vec3(-g.x, 0.0, -g.y) * 0.45).xz, normalize(L.xz));
 	col *= clamp(1.0 + FACE_K * face, 0.68, 1.7);
 	col += vec3(0.004, 0.010, 0.017);   // the sea is never black: skylight scattered in the top of the water
-	float fres = 0.02 + 0.9 * pow(1.0 - max(dot(n, V), 0.0), 3.5);
+	float fres = 0.02 + 0.9 * pow(1.0 - max(dot(n, V), 0.0), 3.0);
 	float dim = mix(1.0, 0.75, murk);
 	float thin = clamp(crest * 1.5, 0.0, 1.0) * max(dot(-V, L) * 0.5 + 0.5, 0.0);
 	col += vec3(0.0, 0.05, 0.05) * thin * dim;
@@ -230,11 +230,18 @@ void fragment() {
 	float nh = max(dot(n, H), 0.0), m2 = glint.x + lost;
 	float D = exp((nh * nh - 1.0) / (m2 * nh * nh)) / (3.1416 * m2 * pow(nh, 4.0) + 1e-4);
 	float gl = D * fres * glint.y * (1.0 - 0.45 * calm) * (1.0 - 0.45 * murk);
-	// glitter: the lobe breaks into pixel-sized points that twinkle (two fine noise fields sliding across each other —
-	// not the ripple map, whose tiling showed as a lattice of sparks)
-	float sp = vnoise(p * 9.0 + time * vec2(0.9, -0.6)) * vnoise(p * 15.0 - time * vec2(0.7, 0.8));
-	gl *= mix(0.35, 2.2, smoothstep(0.12, 0.5, sp));
-	col += vec3(1.0, 0.84, 0.62) * 1.5 * gl / (1.0 + gl);
+	// glitter (taste loop round 3: three rounds of critics saw white blocks — the lobe itself, clipped): the lobe is
+	// now how likely a point of the sea is to flash, and the flashes are small bright dashes lying along the crests,
+	// from two noise fields stretched that way and sliding across each other. Where a pixel covers many of them
+	// (far away) they even out into a sheen.
+	vec2 cr = vec2(0.946, -0.323);                                  // along the crests of the main swell
+	vec2 sq = vec2(dot(p, cr) * 2.6, dot(p, vec2(-cr.y, cr.x)) * 9.0);
+	float sn = vnoise(sq + time * vec2(0.5, 1.3)) * 0.6 + vnoise(sq * 2.1 - time * vec2(0.9, 0.7)) * 0.4;
+	float env = gl / (1.0 + gl);
+	float pts = smoothstep(0.0, 0.07, sn - mix(0.80, 0.34, env)) * smoothstep(0.03, 0.2, env);
+	float fine = clamp(0.08 / fw, 0.0, 1.0);                       // 1 where a dash is a pixel or more across
+	float spark = mix(env * 0.35, pts, fine);
+	col += vec3(1.0, 0.82, 0.58) * (1.7 * spark + 0.22 * env);
 	// the hull on the water: its shadow thrown away from the sun, and a little foam along its sides
 	vec2 Lh = normalize(L.xz);
 	vec2 sb = bd + Lh * 0.9;
