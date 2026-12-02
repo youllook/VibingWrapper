@@ -74,6 +74,7 @@ const states = createStates(q);
 // ── 模擬狀態 ──
 const sim = { distance: 137, t: 0, loopT: 0, travel: 0, drift: 0, cloudX: 0, cloudZ: 0, mistX: 0, w: states.cur.w, frame: 0, tailBlink: 0, flash: 0, nextStrike: 6 };
 const prevVP = new THREE.Matrix4(), prevD = new THREE.Vector3(), tmp = new THREE.Vector3(), c0 = new THREE.Vector3(), grey = new THREE.Vector3();
+const WARM = new THREE.Color(1, 0.95, 0.88);
 const lum = v => v.x * 0.2126 + v.y * 0.7152 + v.z * 0.0722;
 let firstFrame = true;
 const FIX_W = q.get('w') != null ? +q.get('w') : null, STILL = !!q.get('still');
@@ -99,26 +100,26 @@ function tick(dt) {
   U.uSun.value.set(-Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
   U.uSunCol.value.copy(pal.sun).multiplyScalar(pal.sunI * c.sun);
   grey.setScalar(lum(U.uSunCol.value)); U.uSunCol.value.lerp(grey, c.dark * 0.6);
-  U.uAmbCol.value.copy(pal.amb).multiplyScalar(pal.ambI * (1 + 0.3 * c.cover) * (1 - 0.4 * c.dark));
+  U.uAmbCol.value.copy(pal.amb).multiplyScalar(pal.ambI * (1 + 0.3 * c.cover) * (1 - 0.15 * c.dark));   // 質感迴圈第 2 輪：暴風近景別黑掉
   grey.setScalar(lum(U.uAmbCol.value)); U.uAmbCol.value.lerp(grey, c.dark * 0.5);
   const fogL = lum(pal.fog);
   U.uFogCol.value.copy(pal.fog).lerp(tmp.set(0.36, 0.40, 0.46).multiplyScalar(fogL * 1.3), c.dark * 0.85).multiplyScalar(1 - 0.25 * c.dark);
   U.uFogSun.value.copy(pal.fogSun).multiplyScalar(0.6 + 0.4 * Math.min(1.2, c.sun)).lerp(U.uFogCol.value, c.dark * 0.8);
-  U.uFogDen.value = 0.00032 + 0.0009 * c.mist + 0.0006 * c.dark;
+  U.uFogDen.value = 0.00018 + 0.0006 * c.mist + 0.0006 * c.dark;   // 質感迴圈第 1 輪：遠山別被洗灰
   U.uMist.value = c.mist;
   const su = sky.material.uniforms;
-  su.uSkyTop.value.copy(pal.top).lerp(tmp.set(0.2, 0.23, 0.28).multiplyScalar(lum(pal.top) * 3), c.dark * 0.8);
+  su.uSkyTop.value.copy(pal.top).lerp(tmp.set(0.2, 0.23, 0.28).multiplyScalar(lum(pal.top) * 3), Math.min(1, c.dark * 1.05));
   su.uSkyHor.value.copy(pal.hor).lerp(U.uFogCol.value, c.dark * 0.8 + 0.1);
-  su.uSunVis.value = 1; su.uStars.value = pal.stars * (1 - c.cover);
+  su.uSunVis.value = Math.max(0, 1 - c.cover * 0.4 - c.dark * 1.1);   // 暴風時看不到太陽 su.uStars.value = pal.stars * (1 - c.cover);
   const shadow = THREE.MathUtils.clamp(c.sun * 1.3 - 0.25, 0, 1) * pal.shadow;
   terrain.material.uniforms.uShadow.value = shadow; grass.forEach(g => g.material.uniforms.uShadow.value = shadow);
   const headOn = Math.max(c.dusk, TOD === 'night' ? 1 : 0, c.dark * 0.6);
-  terrain.material.uniforms.uHead.value = headOn * 0.5; terrain.material.uniforms.uWet.value = c.wet;
+  terrain.material.uniforms.uHead.value = headOn * (states.cur.speed < 1 ? 1.4 : 0.5);   // 停車時車燈在路上照出一圈 terrain.material.uniforms.uWet.value = c.wet;
   // 騎士用 three 內建材質：燈跟共用 uniform 同步（×π 對齊自寫 shader 的亮度）
   sunLight.color.setRGB(U.uSunCol.value.x, U.uSunCol.value.y, U.uSunCol.value.z); sunLight.intensity = Math.PI;
   sunLight.position.copy(U.uSun.value).multiplyScalar(50); sunLight.target.position.set(0, 1, 0);
   hemi.color.setRGB(U.uAmbCol.value.x, U.uAmbCol.value.y, U.uAmbCol.value.z); hemi.groundColor.setRGB(U.uAmbCol.value.x * 0.45, U.uAmbCol.value.y * 0.5, U.uAmbCol.value.z * 0.35); hemi.intensity = Math.PI;
-  fill.color.copy(hemi.color); fill.intensity = 1.2;
+  fill.color.copy(hemi.color).lerp(WARM, 0.4); fill.intensity = 2.2;   // 騎士背面（逆光）別糊成黑塊
 
   // 3) 騎士：朝向跟著路、過彎內傾、輪子照里程轉
   const braking = states.PARAMS[states.state].speed < c.speed - 1.5;

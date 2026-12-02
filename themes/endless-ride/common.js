@@ -53,9 +53,16 @@ vec3 applyFog(vec3 c, vec3 wp){
 vec3 grassColor(vec2 gp, out float gust){
   float n1 = texture2D(uNoise, gp/32.).r, n2 = texture2D(uNoise, gp/160. + .37).g;
   gust = texture2D(uNoise, vec2(gp.x*0.011 - uTime*uWind*0.06, gp.y/120. + uTime*0.013)).a;
-  vec3 c = mix(vec3(0.030,0.085,0.018), vec3(0.115,0.20,0.040), n1);
-  c = mix(c, vec3(0.30,0.27,0.075), smoothstep(.55,.8,n2)*0.35);
+  vec3 c = mix(vec3(0.034,0.072,0.020), vec3(0.135,0.185,0.045), n1);   // 質感迴圈第 1 輪：往金綠偏，不要螢光黃綠
+  float n3 = texture2D(uNoise, gp/90. + .71).b;
+  c = mix(c, vec3(0.040,0.075,0.040), smoothstep(.5,.75,n3)*0.55);          // 偏藍的深綠塊
+  c = mix(c, vec3(0.30,0.27,0.075), smoothstep(.5,.8,n2)*0.55);             // 乾草黃褐塊
   return c * (1. + (gust-.5)*0.7*min(uWind,1.5));
+}
+// 雲影：大塊、隨風慢慢飄過草坡（質感迴圈第 3 輪）
+float cloudShade(vec2 gp){
+  float n = texture2D(uNoise, gp/420. + vec2(uTime*0.0035*(0.5+uWind), uTime*0.0012)).r;
+  return 1. - 0.55*smoothstep(0.5, 0.66, n);
 }
 `;
 

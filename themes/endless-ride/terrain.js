@@ -3,6 +3,7 @@
 // GPU 只收「里程 mod L」（CPU 用 double 算餘數）。
 import * as THREE from './vendor/three.module.min.js';
 import { U, TERRAIN_GLSL, LIGHT_GLSL } from './common.js';
+import { mergeVertices } from './vendor/utils/BufferGeometryUtils.js';
 
 const rnd = (() => { let x = 987654321; return () => ((x = (x * 1664525 + 1013904223) >>> 0) / 4294967296); })();
 
@@ -39,17 +40,23 @@ export function makeTerrain() {
         grass *= 0.62 + 0.45*texture2D(uNoise, gp*vec2(1.3,0.25)).b;           // 草尖的細條紋，遠處沒有草葉時撐質感
         // 路：舊柏油＋褪色虛線＋土路肩
         float a = abs(lat);
-        vec3 asph = vec3(0.105,0.10,0.098)*(0.7+0.6*fine)*(0.8+0.4*mid);
+        vec3 asph = vec3(0.105,0.10,0.098)*(0.8+0.4*fine)*(0.9+0.2*mid);
         asph = mix(asph, vec3(0.16,0.13,0.10), smoothstep(.55,.8,mid)*0.5);     // 補丁與塵土
         float dash = step(fract(s/12.), 0.38)*smoothstep(0.10,0.06,a)*(0.35+0.5*fine);
         asph = mix(asph, vec3(0.62,0.58,0.46), dash);
         float edge = a + (fine-.5)*0.5 + (mid-.5)*0.5;
         vec3 dirt = vec3(0.21,0.155,0.095)*(0.75+0.5*fine);
+        // 質感迴圈第 1 輪：柏油顆粒、路緣碎石（高頻斑點）
+        float grain = texture2D(uNoise, gp*vec2(2.3,2.3)).b, grain2 = texture2D(uNoise, gp*vec2(3.3,3.1) + .5).r;
+        asph *= 0.82 + 0.36*grain;
+        float peb = smoothstep(0.55, 0.72, grain2)*0.6*(1. - smoothstep(0.08, 0.5, dist*0.01));
+        dirt = mix(dirt, vec3(0.36,0.33,0.29), peb*0.8);
         vec3 alb = mix(asph, dirt, smoothstep(1.35,1.6,edge));
         float gMask = smoothstep(1.85,2.5,edge);
         alb = mix(alb, grass, gMask);
         float ndl = dot(n, uSun);
-        float diff = mix(max(ndl,0.), ndl*0.5+0.5, gMask);                       // 草用包裹式漫射
+        float diff = mix(max(ndl,0.), ndl*0.4+0.4, gMask)*cloudShade(gp);
+        alb = mix(alb, alb*(0.6 + 0.8*texture2D(uNoise, gp/7.).a), gMask);   // 遠坡的草叢深淺                       // 草用包裹式漫射
         // 騎士的影子（太陽在前方，影子朝鏡頭拉長）
         vec2 L = -uSun.xz/max(uSun.y,0.12);
         float sd = min(seg(xz, vec2(0.,-.75), vec2(0.,.75)) - 0.08, seg(xz, vec2(0.,0.), L*1.45) - 0.12);
@@ -60,7 +67,7 @@ export function makeTerrain() {
         col += uSunCol*pow(max(dot(n,Hh),0.),mix(60.,220.,uWet))*(0.22+1.1*uWet)*(1.-smoothstep(1.3,1.55,edge))*sh*(0.5+fine);   // 柏油反光
         // 車頭燈
         float cone = exp(-pow(xz.x/(0.5 - xz.y*0.2),2.))*smoothstep(-0.8,-2.5,xz.y)*exp(xz.y*0.06);
-        col += alb*vec3(1.0,0.82,0.55)*cone*uHead*3.;
+        col += alb*vec3(1.0,0.9,0.75)*cone*uHead*2.;
         gl_FragColor = vec4(applyFog(col, vW), 1.);
       }`,
   });
@@ -72,8 +79,8 @@ export function makeTerrain() {
 function grassPool({ count, L, tail, latMax, latPow, width, height, flower }) {
   const g = new THREE.InstancedBufferGeometry();
   // 一片葉：5 頂點。position.x＝左右(-1..1)、position.y＝高度比例
-  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, 0, 0, 1, 0, 0, -0.62, 0.5, 0, 0.62, 0.5, 0, 0, 1, 0]), 3));
-  g.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4]);
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, 0, 0, 1, 0, 0, -0.78, 0.33, 0, 0.78, 0.33, 0, -0.48, 0.66, 0, 0.48, 0.66, 0, 0, 1, 0]), 3));
+  g.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4, 4, 5, 6]);   // 質感迴圈第 2 輪：三節細葉，彎得出弧度
   const a = new Float32Array(count * 4), b = new Float32Array(count * 4);
   for (let i = 0; i < count; i++) {
     const lat = (1.9 + Math.pow(rnd(), latPow) * latMax) * (rnd() < 0.5 ? -1 : 1);
@@ -102,13 +109,15 @@ function grassPool({ count, L, tail, latMax, latPow, width, height, flower }) {
         float flower = step(1. - uFlower, iB.y);
         float t = position.y;
         float grow = smoothstep(0., 8., z + (uL - uTail)) * (0.45 + 0.55*smoothstep(1.9, 4.5, abs(lat)));
-        float hgt = uH*iA.w*(0.45+0.8*n1)*grow*(1.+flower*0.15);
+        float seed = (1. - flower)*step(0.9, fract(iB.y*13.7));                 // 草穗
+        float hgt = uH*iA.w*(0.45+0.8*n1)*grow*(1.+flower*0.15+seed*0.45);
         float wid = uW*(0.7+0.6*iB.x);
         float tt = t, side = position.x;
-        if (flower > 0.5) { if (t > 0.4 && t < 0.6) { tt = 0.88; side *= 1.7; } if (t < 0.4) side *= 0.45; }
+        if (flower > 0.5) { if (t > 0.5 && t < 0.7) { tt = 0.88; side *= 1.7; } if (t < 0.5) side *= 0.45; }
+        if (seed > 0.5) { side *= t > 0.5 ? 1.5 : 0.35; }
         // 風：陣風＋各自的抖動，沿風向彎（越高彎越多）
         vec2 wd = normalize(vec2(0.85, 0.5));
-        float sway = ((0.12 + 0.75*gust)*uWind + sin(uTime*(2.2+iB.z*2.5) + iB.z*40. + gp.x*0.6)*0.09*(0.4+uWind));
+        float sway = ((0.38 + 0.75*gust)*uWind + sin(uTime*(2.2+iB.z*2.5) + iB.z*40. + gp.x*0.6)*0.09*(0.4+uWind));
         vec2 ax = vec2(cos(iA.z), sin(iA.z)*0.35);
         vec3 p = vec3(x, y0, z);
         p.xz += ax*side*wid + wd*sway*hgt*tt*tt;
@@ -120,10 +129,15 @@ function grassPool({ count, L, tail, latMax, latPow, width, height, flower }) {
         float sh = 1. - uShadow*0.6*smoothstep(0.34,0.02,sd)*smoothstep(7.,2.,length(p.xz));
         vec3 V = normalize(cameraPosition - p);
         float back = pow(max(dot(-V,uSun),0.),3.);
-        vec3 c = base*(0.45 + 0.95*tt)*(0.8+0.4*iB.w);
-        vec3 lit = c*(uSunCol*(0.34+0.22*gust)*sh + uAmbCol*0.95) + c*uSunCol*back*0.8*tt*sh;
-        if (flower > 0.5 && t > 0.4) {
-          vec3 fc = iB.x < 0.4 ? vec3(0.95,0.92,0.8) : (iB.x < 0.75 ? vec3(0.95,0.72,0.12) : vec3(0.62,0.42,0.85));
+        float hv = fract(iB.z*7.13);                                          // 每根草自己的色相：金黃、橄欖、藍綠
+        vec3 tint = hv < 0.3 ? vec3(1.12,1.0,0.62) : (hv < 0.65 ? vec3(0.9,0.92,0.7) : vec3(0.72,0.95,0.92));
+        vec3 c = base*tint*(0.22 + 1.1*pow(tt,1.5))*(0.75+0.5*iB.w);   // 根部暗、往上亮（質感迴圈第 3 輪）
+        float cs = cloudShade(gp);
+        vec3 lit = c*(uSunCol*(0.26+0.18*gust)*sh*cs + uAmbCol*0.8) + c*uSunCol*back*0.8*tt*sh*cs;
+        lit += uSunCol*vec3(0.55,0.36,0.10)*back*pow(tt,2.)*sh*cs*(0.3+0.7*iB.w)*1.1;   // 逆光草尖金邊（質感迴圈第 1 輪）
+        if (seed > 0.5 && t > 0.5) lit = vec3(0.42,0.33,0.19)*(uSunCol*(0.35 + 1.2*back)*sh + uAmbCol*0.7);
+        if (flower > 0.5 && t > 0.5) {
+          vec3 fc = iB.x < 0.4 ? vec3(0.78,0.76,0.68) : (iB.x < 0.75 ? vec3(0.95,0.72,0.12) : vec3(0.62,0.42,0.85));
           lit = fc*(uSunCol*0.5*sh + uAmbCol*0.8);
         }
         vCol = lit;
@@ -141,8 +155,8 @@ function grassPool({ count, L, tail, latMax, latPow, width, height, flower }) {
 export function makeGrass(small) {
   const k = small ? 0.5 : 1;
   return [
-    grassPool({ count: Math.round(80000 * k), L: 36, tail: 9, latMax: 14, latPow: 1.45, width: 0.022, height: 0.5, flower: 0.012 }),
-    grassPool({ count: Math.round(60000 * k), L: 120, tail: 9, latMax: 48, latPow: 1.25, width: 0.07, height: 0.62, flower: 0 }),
+    grassPool({ count: Math.round(80000 * k), L: 36, tail: 9, latMax: 14, latPow: 1.45, width: 0.013, height: 0.6, flower: 0.012 }),
+    grassPool({ count: Math.round(60000 * k), L: 120, tail: 9, latMax: 48, latPow: 1.25, width: 0.045, height: 0.7, flower: 0 }),
   ];
 }
 
@@ -158,8 +172,9 @@ function propPool({ geo, count, L, tail, seed, pole }) {
       ${TERRAIN_GLSL}
       attribute vec4 iA, iB;
       uniform float uDl, uL, uTail, uPole;
-      varying vec3 vW, vN, vC;
+      varying vec3 vW, vN, vC; varying vec3 vL;
       void main(){
+        vL = position*iA.z + iA.y;
         float z = mod(iA.y + uDl, uL) - (uL - uTail);
         float s = uD - z, x = iA.x + roadC(s) - uCd;
         float c = cos(iA.w), sn = sin(iA.w);
@@ -174,10 +189,18 @@ function propPool({ geo, count, L, tail, seed, pole }) {
       }`,
     fragmentShader: /* glsl */`
       ${LIGHT_GLSL}
-      varying vec3 vW, vN, vC;
+      uniform float uPole;
+      varying vec3 vW, vN, vC; varying vec3 vL;
       void main(){
         vec3 n = normalize(vN);
-        vec3 col = vC*(uSunCol*max(dot(n,uSun),0.) + uAmbCol*(0.5+0.5*n.y));
+        vec3 alb = vC;
+        if (uPole < 0.5) {   // 石頭：暖灰岩、苔斑、底部壓暗（質感迴圈第 1 輪）
+          float t1 = texture2D(uNoise, vL.xz*0.9 + vL.y*0.6).b, t2 = texture2D(uNoise, vL.xy*0.35).r;
+          alb = vC*vec3(1.12,1.0,0.84)*(0.65 + 0.7*t1);
+          alb = mix(alb, vec3(0.10,0.12,0.05), smoothstep(0.55,0.8,t2)*smoothstep(-0.2,0.6,n.y)*0.7);
+          alb *= 0.55 + 0.45*smoothstep(-0.4, 0.5, n.y);
+        } else alb *= 0.8 + 0.4*texture2D(uNoise, vL.xy*2.).b;
+        vec3 col = alb*(uSunCol*max(dot(n,uSun),0.) + uAmbCol*(0.5+0.4*n.y));
         gl_FragColor = vec4(applyFog(col, vW), 1.);
       }`,
   });
@@ -186,17 +209,17 @@ function propPool({ geo, count, L, tail, seed, pole }) {
 }
 export function makeProps() {
   // 石頭：頂點抖過的二十面體，平面著色
-  let rock = new THREE.IcosahedronGeometry(1, 1);
+  let rock = new THREE.IcosahedronGeometry(1, 2);
   { const p = rock.attributes.position, seen = new Map();
     for (let i = 0; i < p.count; i++) {
       const key = [p.getX(i), p.getY(i), p.getZ(i)].map(v => v.toFixed(3)).join(',');
       if (!seen.has(key)) seen.set(key, 0.72 + rnd() * 0.5);
       const k = seen.get(key); p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k);
     }
-    rock.computeVertexNormals(); }
+    rock.deleteAttribute('normal'); rock = mergeVertices(rock); rock.computeVertexNormals(); }   // 圓滑法線：不再是平面多面體
   const rocks = propPool({ geo: rock, count: 170, L: 440, tail: 20, seed: () => {
     const big = rnd() < 0.12, lat = (3.4 + Math.pow(rnd(), 1.5) * (big ? 110 : 70)) * (rnd() < 0.42 ? -1 : 1), sc = big ? 1.2 + rnd() * 2.6 : 0.18 + rnd() * 0.6;
-    const g = 0.16 + rnd() * 0.1; return [[lat, rnd() * 440, sc, rnd() * 6.28], [g * 1.02, g, g * 0.95, 0.55 + rnd() * 0.5]];
+    const g = 0.24 + rnd() * 0.14; return [[lat, rnd() * 440, sc, rnd() * 6.28], [g * 1.02, g, g * 0.95, 0.55 + rnd() * 0.5]];
   } });
   const pole = new THREE.BoxGeometry(0.06, 0.95, 0.06, 1, 19, 1).translate(0, 0.475, 0);
   const poles = propPool({ geo: pole, count: 60, L: 420, tail: 20, pole: true, seed: i => [[(i % 2 ? 2.9 : -2.9), Math.floor(i / 2) * 14 + (i % 2) * 7, 1, 0.05 * i], [0, 0, 0, 1]] });
