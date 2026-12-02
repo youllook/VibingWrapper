@@ -40,22 +40,34 @@ float groundY(vec2 xz){ float l; return groundYL(xz, l); }
 // 光與霧：雲、粒子、草、地形、遠山全部吃同一組（食譜 2 第 5 步）
 export const LIGHT_GLSL = /* glsl */`
 uniform vec3 uSun, uSunCol, uAmbCol, uFogCol, uFogSun;
-uniform float uFogDen, uMist, uTime, uWind;
+uniform float uFogDen, uMist, uTime, uWind, uDark;
 uniform sampler2D uNoise;
 vec3 applyFog(vec3 c, vec3 wp){
   vec3 v = wp - cameraPosition; float d = length(v); vec3 dir = v/d;
   float hm = exp(-max(wp.y+20.,0.)*0.012);
-  float f = 1. - exp(-d*(uFogDen + uMist*0.0011*hm));
   float sa = pow(max(dot(dir,uSun),0.),6.);
+  float f = 1. - exp(-d*(uFogDen + uMist*0.0011*hm)*(1. + 1.6*sa));   // 太陽那側的暖霧更濃（第 4 輪）
   return mix(c, mix(uFogCol,uFogSun,sa), f);
 }
 // 草色：地形與草葉共用，才接得起來。gp＝(絕對橫向 X, station s)
 vec3 grassColor(vec2 gp, out float gust){
   float n1 = texture2D(uNoise, gp/32.).r, n2 = texture2D(uNoise, gp/160. + .37).g;
   gust = texture2D(uNoise, vec2(gp.x*0.011 - uTime*uWind*0.06, gp.y/120. + uTime*0.013)).a;
-  vec3 c = mix(vec3(0.030,0.085,0.018), vec3(0.115,0.20,0.040), n1);
-  c = mix(c, vec3(0.30,0.27,0.075), smoothstep(.55,.8,n2)*0.35);
+  vec3 c = mix(vec3(0.034,0.072,0.020), vec3(0.135,0.185,0.045), n1);   // 質感迴圈第 1 輪：往金綠偏，不要螢光黃綠
+  float n3 = texture2D(uNoise, gp/90. + .71).b;
+  c = mix(c, vec3(0.040,0.075,0.040), smoothstep(.5,.75,n3)*0.55);          // 偏藍的深綠塊
+  c = mix(c, vec3(0.30,0.27,0.075), smoothstep(.5,.8,n2)*0.55);             // 乾草黃褐塊
   return c * (1. + (gust-.5)*0.7*min(uWind,1.5));
+}
+// 草浪：順風一波一波推過去的亮帶（第 5 輪）
+float grassWave(vec2 gp){
+  float n = texture2D(uNoise, gp/60.).r;
+  return 0.5 + 0.5*sin(dot(gp, vec2(0.21, 0.13)) - uTime*(0.8 + 1.6*uWind) + n*5.);
+}
+// 雲影：大塊、隨風慢慢飄過草坡（質感迴圈第 3 輪）
+float cloudShade(vec2 gp){
+  float n = texture2D(uNoise, gp/420. + vec2(uTime*0.0035*(0.5+uWind), uTime*0.0012)).r;
+  return 1. - 0.55*smoothstep(0.5, 0.66, n);
 }
 `;
 
@@ -63,7 +75,7 @@ const V3 = () => ({ value: new THREE.Vector3() }), F = v => ({ value: v });
 export const U = {
   uD: F(0), uCd: F(0), uEd: F(0), uTime: F(0), uWind: F(0.5),
   uSun: V3(), uSunCol: V3(), uAmbCol: V3(), uFogCol: V3(), uFogSun: V3(),
-  uFogDen: F(0.0007), uMist: F(0.3), uNoise: { value: null },
+  uFogDen: F(0.0007), uMist: F(0.3), uDark: F(0), uNoise: { value: null },
 };
 
 // ── 可拼接雜訊 ──

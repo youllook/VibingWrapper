@@ -51,6 +51,11 @@ export function makeComposite() {
         col *= uExposure*uGrade;
         float l = dot(col, vec3(0.2126,0.7152,0.0722)); col = mix(vec3(l), col, uSat);
         col = aces(col);
+        // 調色（質感迴圈第 1 輪）：壓黑位、S 曲線拉對比、暗部偏藍紫、亮部偏金
+        col = max(col - 0.035, 0.)/(1. - 0.035);
+        col = mix(col, col*col*(3. - 2.*col), 0.45);
+        float lg = dot(col, vec3(0.2126,0.7152,0.0722));
+        col *= mix(vec3(0.93,0.95,1.08), vec3(1.04,1.0,0.93), smoothstep(0.15, 0.7, lg));
         vec2 q = vUv - .5; col *= 1. - dot(q,q)*0.55;                    // 暗角
         col = pow(col, vec3(1./2.2));
         col += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898,78.233)))*43758.5453) - .5)/255.;
