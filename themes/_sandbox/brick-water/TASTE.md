@@ -45,4 +45,4 @@
 1. 拿掉格線：水磚之間沒有縫、不描邊，只靠高低階梯讀出「積木」；光路、透光都畫在連續的面上。
 2. 改構圖：鏡頭更低、前景放幾塊大而厚的主角磚（近大遠小拉開），網格交給遠景和霧。
 3. 夜景改平靜：夜裡浪幅幾乎為零，磚列整齊往消失點收。
-紀錄：E:	mp	asterick-water\log.md、round-*/critic.md、round-*/diagnose.md
+紀錄：`E:/tmp/taste/brick-water/log.md`、`round-*/critic.md`、`round-*/diagnose.md`
