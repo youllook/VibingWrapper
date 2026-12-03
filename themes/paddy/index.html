@@ -72,7 +72,7 @@ const STATES = {
   overcast: { sway: 0.50, gustRate: 0.14, gustStrength: 0.60, cloudCover: 0.30, skyBrightness: 1.00, warmth: 0.00, haze: 0.24, beacon: 0, busy: 0.55 },
   storm:    { sway: 0.70, gustRate: 0.34, gustStrength: 0.85, cloudCover: 0.32, skyBrightness: 1.00, warmth: 0.00, haze: 0.26, beacon: 0, busy: 1.00 },
   clearing: { sway: 0.12, gustRate: 0.03, gustStrength: 0.20, cloudCover: 0.22, skyBrightness: 1.00, warmth: 1.00, haze: 0.28, beacon: 0, busy: 0.30 },
-  waiting:  { sway: 0.05, gustRate: 0.00, gustStrength: 0.00, cloudCover: 0.28, skyBrightness: 0.92, warmth: 0.10, haze: 0.26, beacon: 1, busy: 0.40 },
+  waiting:  { sway: 0.05, gustRate: 0.00, gustStrength: 0.00, cloudCover: 0.28, skyBrightness: 1.00, warmth: 0.10, haze: 0.26, beacon: 1, busy: 0.40 },
 };
 const KEYS = { '1': 'clear', '2': 'overcast', '3': 'storm', '4': 'clearing', '5': 'waiting' };
 
@@ -295,7 +295,7 @@ vec3 shadeBlade(vec3 albedo, vec3 N, vec3 V, float heightPercent, float lodFade,
   float spec = pow(saturate(dot(N, H)), 36.0) * (0.16 + 0.45 * heightPercent) * (1.0 + 0.4 * max(g, 0.0)) * shade * (1.0 - 0.6 * lodFade);
   float back = saturate((dot(V, -uLightDir) + wrap) / (1.0 + wrap));
   vec3 scatter = uLightCol * back * (0.36 + 1.1 * uWarm) * albedo * (1.0 - 0.5 * lodFade) * pow(heightPercent, 1.4) * shade;   // 稻田 loop 2: 剛做完 — low sun glows through the leaf tips
-  vec3 amb = mix(uAmbGround, uAmbSky, N.y * 0.5 + 0.5) * mix(0.12, 1.0, heightPercent * heightPercent);   // v2: the lower canopy gets little sky (稻田 loop 2: less → deeper gaps)
+  vec3 amb = mix(uAmbGround, uAmbSky, N.y * 0.5 + 0.5) * mix(0.12, 1.0, heightPercent * heightPercent) * (1.0 + 1.6 * smoothstep(0.35, 0.7, uSway));   // loop 5: leaves laid over by the wind face the sky   // v2: the lower canopy gets little sky (稻田 loop 2: less → deeper gaps)
   vec3 col = albedo * (direct + amb) + uLightCol * spec * 0.6 * mix(1.0, 0.15, lodFade) + scatter;   // 稻田 loop 1: far blades' sheen was a white patch
   col = mix(col, vec3(dot(col, vec3(0.3, 0.55, 0.15))) * vec3(1.0, 1.15, 0.70) * 1.6, saturate(g) * 0.7 * (1.0 - 0.7 * lodFade));   // 稻田 loop 2: a wave crest turns the leaves' pale undersides up
   col *= 1.0 + 0.7 * g;                                                      // the gust crest catches the light, the trough behind it darkens
@@ -374,6 +374,8 @@ void main() {
   vec3 baseC = mix(mix(uColA, uColB, smoothstep(0.3, 0.7, fm.x)), uColC, smoothstep(0.55, 0.9, fm.x));
   baseC = mix(baseC, uColD, smoothstep(0.62, 0.9, fm.y) * 0.7);
   vec3 tipC = mix(uTipA, uTipB, hc.y);
+  float hue = fract(hc.x * 5.3 + hv.z * 2.1);                                      // 稻田 loop 5: deep green, bright green and yellow-tipped leaves
+  baseC = mix(baseC, uColC * 0.85, step(0.66, hue) * 0.7); tipC = mix(tipC, uColB * 1.6, step(0.66, hue) * 0.6); tipC = mix(tipC, vec3(0.24, 0.26, 0.05), step(hue, 0.18) * 0.6);
   tipC = mix(tipC, uColD * 1.6, smoothstep(0.62, 0.9, fm.y) * 0.5);
   float buried = mix(0.32, 1.0, smoothstep(0.65, 1.25, randomHeight));             // v2: short blades are under the canopy → darker
   vec3 highC = mix(baseC, tipC, easeIn(heightPercent, 2.2)) * randomShade * mix(buried, 1.0, highLODOut);
@@ -537,7 +539,7 @@ float plume(float a, float freq, float seed) {
 float treeline(float a) {
   float belt = smoothstep(0.30, 0.55, fbm2(vec2(a * 2.4 + 1.0, 4.0)));          // groves come in belts, with open gaps
   float bamboo = max(max(plume(a, 13.0, 3.0) * 0.036, plume(a, 29.0, 5.0) * 0.020), plume(a, 61.0, 8.0) * 0.012);
-  bamboo += (noise(vec2(a * 700.0, 2.0)) - 0.5) * 0.0030 * smoothstep(0.004, 0.012, bamboo) + (noise(vec2(a * 160.0, 9.0)) - 0.5) * 0.003;   // feathery, ragged tops   // feathery tops
+  bamboo += ((noise(vec2(a * 700.0, 2.0)) - 0.5) * 0.0055 + (noise(vec2(a * 230.0, 4.0)) - 0.5) * 0.006) * smoothstep(0.003, 0.012, bamboo) + (noise(vec2(a * 160.0, 9.0)) - 0.5) * 0.003;   // loop 5: ragged feathery outline   // feathery, ragged tops   // feathery tops
   float broad = crowns(a, 19.0, 13.0) * 0.016 * step(0.7, hashc(vec2(floor(a * 19.0), 23.0)));
   return max(bamboo * belt, broad);
 }
@@ -614,10 +616,10 @@ void main() {
     }
     // ---- sun disc (the puff clouds are drawn over it in their own pass) ----
     float ang = sqrt(max(0.0, 2.0 * (1.0 - mu)));
-    col += uSunCol * 18.0 * smoothstep(0.0135, 0.0085, ang) * uSunUp * (1.0 - uNight) * (1.0 - 0.92 * cov);
+    col += uSunCol * (18.0 + 30.0 * uWarm) * smoothstep(0.0135 + 0.006 * uWarm, 0.0085, ang) * uSunUp * (1.0 - uNight) * (1.0 - 0.92 * cov);
     col += uSunCol * exp(-ang * 25.0) * 1.2 * uSunUp * (1.0 - uNight) * cov;
     // horizon haze band
-    col = mix(col, uHazeCol, exp(-max(elev, 0.0) * 40.0) * 0.40);
+    col = mix(col, uHazeCol, exp(-max(elev, 0.0) * 55.0) * 0.25);
     if (elev < 0.2) {
     // ---- distant hills (aerial perspective) and a treeline ----
     // land is lit by the same key light + sky ambient as the grass (so night goes dark); slopes facing the sun are lighter
@@ -635,16 +637,16 @@ void main() {
     float reF = faceRelief(a, rf - jF - elev, 11.0, 1.7, sx), reM2 = faceRelief(a, rm2 - jM2 - elev, 15.0, 5.3, sx), reM = faceRelief(a, rm - elev, 21.0, 9.1, sx);
     vec3 hillFar = vec3(0.085, 0.15, 0.23) * (0.62 + 0.38 * saturate(0.5 + 0.6 * sf) + 0.20 * (reF - 0.5)) * landLight;   // loop 1: less blotchy
     hillFar *= 1.0 + 0.35 * smoothstep(0.010, 0.0, rf - jF - elev) * uSunUp;                                  // sunlit crest
-    hillFar = mix(hillFar, uHazeCol, mix(0.36, 0.58, smoothstep(0.0, 0.05, rf - jF - elev)));            // hazier toward the foot
+    hillFar = mix(hillFar, uHazeCol, mix(0.22, 0.42, smoothstep(0.0, 0.05, rf - jF - elev)));            // hazier toward the foot
     // the third range: forested, blue-green, between the far and the mid one
     float forestM2 = 0.85 + 0.30 * noise(vec2(a * 300.0, elev * 1500.0));
     vec3 hillMid2 = vec3(0.075, 0.15, 0.17) * 0.85 * (0.74 + 0.36 * reM2) * mix(1.0, forestM2, 0.3) * landLight;   // loop 1: forested blue-green, ridges without the blotches
     hillMid2 *= 1.0 + 0.3 * smoothstep(0.008, 0.0, rm2 - jM2 - elev) * uSunUp;
-    hillMid2 = mix(hillMid2, uHazeCol, mix(0.28, 0.46, smoothstep(0.0, 0.05, rm2 - jM2 - elev)));
+    hillMid2 = mix(hillMid2, uHazeCol, mix(0.16, 0.32, smoothstep(0.0, 0.05, rm2 - jM2 - elev)));
     float forestM = 0.80 + 0.40 * noise(vec2(a * 420.0, elev * 2200.0));
     vec3 hillMid = vec3(0.07, 0.14, 0.11) * 0.72 * (0.55 + 0.40 * saturate(0.5 + 0.6 * sm) + 0.3 * (reM - 0.5) + 0.25) * mix(1.0, forestM, 0.5) * landLight;   // loop 1: the nearest range is green
     hillMid *= 1.0 + 0.3 * smoothstep(0.008, 0.0, rm - elev) * uSunUp;
-    hillMid = mix(hillMid, uHazeCol, mix(0.14, 0.30, smoothstep(0.0, 0.04, rm - elev)));
+    hillMid = mix(hillMid, uHazeCol, mix(0.08, 0.20, smoothstep(0.0, 0.04, rm - elev)));
     // the near hill: a patchwork of fields and woods
     float woods = smoothstep(0.45, 0.6, fbm2(vec2(a * 9.0 + 3.0, elev * 70.0)));
     vec3 field = mix(vec3(0.16, 0.22, 0.06), vec3(0.26, 0.22, 0.09), noise(vec2(a * 18.0, elev * 120.0)));
@@ -661,7 +663,7 @@ void main() {
     // betel palms: a thin straight trunk and a tuft, standing over the groves now and then
     {
       float cell = floor(a * 26.0), hp = hashc(vec2(cell, 41.0));
-      if (hp > 0.84) {
+      if (hp > 0.93) {
         float ac = (cell + 0.2 + 0.6 * hashc(vec2(cell, 43.0))) / 26.0;
         float base = ridgeNear(ac), ph = 0.020 + 0.022 * hashc(vec2(cell, 47.0));
         float trunk = smoothstep(px * 1.2, 0.0, abs(a - ac) - 0.00025) * step(base, elev) * step(elev, base + ph);
@@ -709,15 +711,15 @@ void main() {
       if (cov < 0.002) continue;
       float plank = 0.9 + 0.1 * step(0.5, fract(q.x * 16.0));                                              // 稻田: corrugated sheet walls
       float grime = 0.75 + 0.25 * noise(q * vec2(9.0, 5.0)) - 0.25 * smoothstep(0.25, 0.0, q.y);   // rain streaks, mud splash at the foot
-      vec3 c = vec3(0.40, 0.40, 0.37) * plank * grime * (0.78 + 0.22 * sideL * sign(q.x + 1e-4) * 0.0) * lk;      // the gable end faces us
+      vec3 c = vec3(0.27, 0.255, 0.23) * plank * grime * (0.78 + 0.22 * sideL * sign(q.x + 1e-4) * 0.0) * lk;      // the gable end faces us
       c *= 1.0 - 0.35 * smoothstep(0.1, -0.05, roofD - 0.05) * wall;                                       // eave shadow under the roof
-      vec3 roofC = mix(vec3(0.13, 0.12, 0.115), vec3(0.20, 0.10, 0.05), noise(q * 6.0) * 0.8) * mix(0.65, 1.15, step(0.0, q.x * sideL)) * lk;                  // rusty tin roof                  // the sun-side slope is lighter
+      vec3 roofC = mix(vec3(0.10, 0.10, 0.10), vec3(0.16, 0.09, 0.05), noise(q * 6.0) * 0.6) * mix(0.65, 1.15, step(0.0, q.x * sideL)) * lk;                  // rusty tin roof                  // the sun-side slope is lighter
       c = mix(c, roofC, roof);
       c = mix(c, vec3(0.30, 0.24, 0.20) * lk, chim * (1.0 - roof));
       float win = smoothstep(-mpx, mpx, box(q, vec2(-0.50, 0.20), vec2(-0.20, 0.42)));
       float door = smoothstep(-mpx, mpx, box(q, vec2(0.10, 0.0), vec2(0.32, 0.40)));
       c = mix(c, vec3(0.09, 0.07, 0.06) * lk, max(win * (1.0 - lamp), door * 0.8));
-      c = mix(c, uHazeCol, 0.12);
+      c = mix(c, uHazeCol, 0.22);
       col = mix(col, c, cov * M.z);
       col = mix(col, vec3(1.0, 0.70, 0.36) * 1.2, win * lamp * M.z);                                       // lamp-lit window
       col += vec3(1.0, 0.66, 0.32) * exp(-length(q - vec2(-0.35, 0.31)) * 7.0) * 0.16 * lamp * M.z;     // its glow
@@ -904,6 +906,7 @@ void main() {
     vec3 green = vec3(0.10, 0.17, 0.035), gold = vec3(0.25, 0.22, 0.065);      // loop 4: 青綠 … 金綠 (the orange beads read as confetti)
     float ripe = 0.15 + 0.60 * fract(vSeed * 9.1);
     alb = mix(green, gold, clamp(ripe + (tone - 0.5) * 0.7, 0.0, 1.0)) * mix(0.75, 1.0, gl) * (0.78 + 0.22 * fract(vSeed * 5.3));   // each grain its own shade
+    alb *= mix(0.45, 1.0, smoothstep(0.0, 0.35, gl));                          // loop 5: each grain's rim darker → separate grains
     alb = mix(alb, vec3(0.12, 0.17, 0.035), rr * (1.0 - g));                   // the bare branches stay green
     alb *= mix(0.65, 1.0, smoothstep(-0.9, 0.3, r.y));
     shine = g * smoothstep(0.2, 0.9, gl);
@@ -945,7 +948,7 @@ void main() {
   float d = length(vUV);
   float n = noise(vUV * 2.6 + vSeed * 37.0) * 0.65 + noise(vUV * 6.1 + vSeed * 11.0) * 0.35;
   float a = smoothstep(1.0, 0.50, d + (n - 0.5) * 0.55) * vAlpha;
-  a *= 1.0 - 0.9 * uWarm * exp(-(1.0 - dot(normalize(vW - uCam), uSunDir)) * 120.0);   // 稻田 loop 4: 剛做完 — the low sun is never hidden
+  a *= 1.0 - 0.9 * uWarm * exp(-(1.0 - dot(normalize(vW - uCam), uSunDir)) * 35.0);   // 稻田 loop 4: 剛做完 — the low sun is never hidden
   a *= smoothstep(vBase - 15.0, vBase + 35.0 + 25.0 * n, vW.y);                // flat base
   if (uBeacon > 0.01) {                                                         // keep the 等你 star clear
     vec2 uv = gl_FragCoord.xy / uRes;
@@ -1313,7 +1316,7 @@ function lighting(sk) {
   horizonC = mix3(horizonC, [0.85, 0.70, 0.42], warm * 0.30 * (1 - night));           // 稻田 loop 2: 剛做完 — a warm gold low sky (orange glow over blue read lavender)
   zenith = mix3(zenith, [0.010, 0.016, 0.040], night);
   horizonC = mix3(horizonC, [0.035, 0.045, 0.075], night);
-  const hazeCol = mix3(horizonC, scale3([0.74, 0.75, 0.74], lerp(0.16, 1.0, b * b)), cloud * 0.35 * (1 - night));
+  const hazeCol = mix3(horizonC, scale3([0.74, 0.75, 0.74], lerp(0.16, 1.0, b * b)), cloud * 0.12 * (1 - night));   // 稻田 loop 5: the haze stays blue, not grey
   let cloudLit = mix3([0.15, 0.155, 0.17], [1.25, 1.22, 1.15], b * b);
   let cloudShade = mix3([0.045, 0.05, 0.06], [0.40, 0.46, 0.60], b * b);   // 稻田 loop 3: grey-blue bellies give the cumulus volume   // 稻田 loop 1: white cumulus, not grey
   cloudLit = mix3(cloudLit, [1.35, 0.95, 0.60], tw * 0.6); cloudShade = mix3(cloudShade, [0.40, 0.36, 0.42], tw * 0.5);
