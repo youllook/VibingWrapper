@@ -41,7 +41,7 @@
 /* ------------------------------ config ------------------------------ */
 const FPS = 30;
 const RES_SCALE = 0.5;
-const CONFIG = { fullTransition: 4.0, polling: true, clockHours: /[?&]day=1/.test(location.search) ? 10.5 : /[?&]night=1/.test(location.search) ? 22 : null, skip: '',
+const CONFIG = { fullTransition: 4.0, polling: true, clockHours: /[?&]day=1/.test(location.search) ? 10.5 : /[?&]night=1/.test(location.search) ? 22 : null, skip: 'debris',
                  bladesHigh: 52000, bladesLow: 200000, expoHigh: 1.4, expoLow: 2.25, msaa: true };   // clockHours: test override (0–24), null = real time
 const DEBOUNCE_MS = 300;
 const POLL_MS = 1000;
@@ -297,7 +297,7 @@ vec3 shadeBlade(vec3 albedo, vec3 N, vec3 V, float heightPercent, float lodFade,
   vec3 scatter = uLightCol * back * (0.36 + 1.1 * uWarm) * albedo * (1.0 - 0.5 * lodFade) * pow(heightPercent, 1.4) * shade;   // 稻田 loop 2: 剛做完 — low sun glows through the leaf tips
   vec3 amb = mix(uAmbGround, uAmbSky, N.y * 0.5 + 0.5) * mix(0.12, 1.0, heightPercent * heightPercent);   // v2: the lower canopy gets little sky (稻田 loop 2: less → deeper gaps)
   vec3 col = albedo * (direct + amb) + uLightCol * spec * 0.6 * mix(1.0, 0.15, lodFade) + scatter;   // 稻田 loop 1: far blades' sheen was a white patch
-  col = mix(col, vec3(dot(col, vec3(0.3, 0.55, 0.15))) * vec3(1.05, 1.15, 0.80) * 1.6, saturate(g) * 0.7);   // 稻田 loop 2: a wave crest turns the leaves' pale undersides up
+  col = mix(col, vec3(dot(col, vec3(0.3, 0.55, 0.15))) * vec3(1.0, 1.15, 0.70) * 1.6, saturate(g) * 0.7 * (1.0 - 0.7 * lodFade));   // 稻田 loop 2: a wave crest turns the leaves' pale undersides up
   col *= 1.0 + 0.7 * g;                                                      // the gust crest catches the light, the trough behind it darkens
   return fog(col, distance(uCam, world), -V);
 }
@@ -343,7 +343,7 @@ void main() {
   float wScale = mix(1.0, 2.4, lodFadeIn * 0.6 + highLODOut * 0.25);               // far blades: wider, fewer
   float totalWidth = max(uGrassSize.x * wScale, uPxWorld * dist * 0.9) * mix(widthHigh, widthLow, highLODOut) * (0.8 + 0.4 * hc.x);
   totalWidth *= mix(0.85, 1.0, smoothstep(0.8, 4.0, dist));                       // v3: real blades are narrow; 3 cm ribbons right at the lens read as CG
-  vDry = step(0.78, fract(hc.x * 7.31 + hv.y * 3.7)) * (1.0 - highLODOut);
+  vDry = step(0.93, fract(hc.x * 7.31 + hv.y * 3.7)) * (1.0 - highLODOut);   // 稻田 loop 4: few dead leaf tips
   float x = (xSide - 0.5) * totalWidth;
   float y = heightPercent * totalHeight;
   // wind
@@ -483,7 +483,7 @@ void main() {
   float back = saturate((dot(V, -uLightDir) + 0.5) / 1.5) * far * 0.35;
   vec3 amb = mix(uAmbGround, uAmbSky, N.y * 0.5 + 0.5) * mix(0.45, 1.0, far);
   vec3 col = albedo * (uLightCol * dotNL * shade * (1.0 + 0.12 * wave) + amb) + uLightCol * spec + uLightCol * back * albedo;
-  col = mix(col, vec3(dot(col, vec3(0.3, 0.55, 0.15))) * vec3(1.05, 1.15, 0.80) * 1.45, saturate(g) * 0.45 * far);
+  col = mix(col, vec3(dot(col, vec3(0.3, 0.55, 0.15))) * vec3(1.0, 1.15, 0.70) * 1.45, saturate(g) * 0.15 * far);
   col *= 1.0 + 0.45 * g * far;
   col = fog(col, dist, -V);
   fragColor = vec4(finish(col), 1.0);
@@ -529,13 +529,14 @@ float plume(float a, float freq, float seed) {
     float ii = i + float(j), h = hashc(vec2(ii, seed));
     float w = 0.55 + 0.6 * hashc(vec2(ii, seed + 7.0)), off = (hashc(vec2(ii, seed + 3.0)) - 0.5) * 0.5;
     float x = abs(f - float(j) - 0.5 - off) * 2.0 / w;
-    k = max(k, (0.45 + 0.55 * h) * pow(max(0.0, 1.0 - x * x), 0.45));   // domed plumes, not spires
+    float sharp = mix(0.35, 1.3, hashc(vec2(ii, seed + 11.0)));             // loop 4: some round groves, some tall pointed bamboo
+    k = max(k, (0.25 + 0.75 * h * h) * pow(max(0.0, 1.0 - x * x), sharp));
   }
   return k;
 }
 float treeline(float a) {
   float belt = smoothstep(0.30, 0.55, fbm2(vec2(a * 2.4 + 1.0, 4.0)));          // groves come in belts, with open gaps
-  float bamboo = max(plume(a, 17.0, 3.0) * 0.030, plume(a, 29.0, 5.0) * 0.021);
+  float bamboo = max(max(plume(a, 13.0, 3.0) * 0.036, plume(a, 29.0, 5.0) * 0.020), plume(a, 61.0, 8.0) * 0.012);
   bamboo += (noise(vec2(a * 700.0, 2.0)) - 0.5) * 0.0030 * smoothstep(0.004, 0.012, bamboo) + (noise(vec2(a * 160.0, 9.0)) - 0.5) * 0.003;   // feathery, ragged tops   // feathery tops
   float broad = crowns(a, 19.0, 13.0) * 0.016 * step(0.7, hashc(vec2(floor(a * 19.0), 23.0)));
   return max(bamboo * belt, broad);
@@ -563,6 +564,8 @@ vec3 skyColour(vec3 dir) {
   // Mie forward glow around the sun (wider & warmer when the sun is low / hazy)
   float lowSun = saturate(1.0 - uLightDir.y / 0.4);
   float glow = exp(-(1.0 - mu) * 500.0) * 0.9 + exp(-(1.0 - mu) * 60.0) * 0.025 + exp(-(1.0 - mu) * 8.0) * (0.30 * lowSun);   // 稻田 loop 1: a small hot sun in a blue sky (the wide glow washed the sky white)
+  float wg = (exp(-(1.0 - mu) * 14.0) * 0.8 + exp(-(1.0 - mu) * 4.0) * 0.25) * uWarm + glow * 0.6;   // 稻田 loop 4: near the sun the blue gives way
+  col *= mix(vec3(1.0), vec3(1.0, 0.82, 0.48), saturate(wg) * uSunUp * (1.0 - uNight));           // (orange added on top of blue read pink)
   col += uSunCol * glow * uSunUp * (1.0 - uNight) * (1.0 - 0.55 * uBeacon);
   col += vec3(1.0, 0.62, 0.28) * (exp(-(1.0 - mu) * 14.0) * 0.45 + exp(-(1.0 - mu) * 4.0) * 0.06) * uWarm * (1.0 - 0.6 * saturate(dir.y * 3.0)) * uSunUp * (1.0 - uNight);   // 稻田 loop 3: 剛做完 — warm gold sky toward the sun   // 稻田 loop 2: 等你's star is the one bright point
   return col;
@@ -649,7 +652,7 @@ void main() {
     vec3 hillNear = mix(field, wood, woods) * (0.9 + 0.2 * noise(vec2(a * 60.0, elev * 500.0))) * landLight;
     hillNear = mix(hillNear, uHazeCol, 0.12);   // sharper: less haze on the near hills
     float crownTop = smoothstep(0.004, 0.0, tl - elev);                              // sunlit upper edge of the crowns
-    vec3 trees = mix(vec3(0.040, 0.075, 0.028), vec3(0.060, 0.085, 0.030), noise(vec2(a * 40.0, 3.0))) * (0.45 + 0.9 * noise(vec2(a * 260.0, elev * 1900.0)) + 0.7 * crownTop * uSunUp) * landLight;   // loop 2: bamboo yellow-green to dark grove
+    vec3 trees = mix(vec3(0.035, 0.070, 0.030), vec3(0.085, 0.10, 0.030), hashc(vec2(floor(a * 13.0), 5.0)) * 0.7 + noise(vec2(a * 40.0, 3.0)) * 0.3) * (0.45 + 0.9 * noise(vec2(a * 260.0, elev * 1900.0)) + 0.7 * crownTop * uSunUp) * landLight;   // loop 2: bamboo yellow-green to dark grove
     trees = mix(trees, uHazeCol, 0.10);   // sharper: the trees below the hills read clearly
     col = mix(col, hillFar, smoothstep(px, -px, elev - rf));
     col = mix(col, hillMid2, smoothstep(px, -px, elev - rm2));
@@ -721,6 +724,7 @@ void main() {
     }
     }
   }
+  col = mix(col, col * vec3(1.12, 1.0, 0.72), uWarm * 0.55);                    // 稻田 loop 4: warm the whole sky (orange over blue went violet)
   col = finish(col);
   // ---- 等你: one star in FRONT of everything, pulsing slowly (same place and pulse as the other themes) ----
   if (uBeacon > 0.01) {
@@ -729,10 +733,10 @@ void main() {
     vec2 bd = (uv - vec2(0.58, 0.80)) * vec2(aspect, 1.0);
     float br = length(bd);
     float pulse = pow(0.5 + 0.5 * sin(t * 2.2 - 1.57), 2.0);
-    float core = exp(-br * 130.0) * 1.2;                                        // 稻田 loop 3: smaller, so it doesn't fight the sun
+    float core = exp(-br * 170.0) * 0.85;                                       // 稻田 loop 3: smaller, so it doesn't fight the sun
     float halo = exp(-br * 22.0) * 0.16 + exp(-br * 6.0) * 0.03;
     float spikes = exp(-abs(bd.x) * 320.0) * exp(-abs(bd.y) * 14.0) + exp(-abs(bd.y) * 320.0) * exp(-abs(bd.x) * 14.0);
-    col += vec3(1.0, 0.91, 0.74) * (core * (0.55 + 0.45 * pulse) + (halo + spikes * 0.3) * pulse) * uBeacon;
+    col += vec3(1.0, 0.91, 0.74) * (core * (0.55 + 0.45 * pulse) + (halo * 0.6 + spikes * 0.12) * pulse) * uBeacon;
   }
   fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
@@ -870,8 +874,8 @@ void main() {
       vec2 T = normalize(mix(P1 - P0, P2 - P1, t));
       vec2 p = r - B - vec2(T.y, -T.x) * 0.012;
       vec2 e = vec2(dot(p, vec2(-T.y, T.x)), dot(p, T));
-      float gw = 0.036 * gs;
-      float d = length(e / vec2(gw, gw * 2.3));
+      float gw = 0.026 * gs;
+      float d = length(e / vec2(gw, gw * 3.2));   // loop 4: slim, flat grains
       float hit = smoothstep(1.0, 0.78, d);
       if (hit > g) { g = hit; tone = fract(vSeed * 13.7 + float(k) * 0.37); gl = 1.0 - d; }
     }
@@ -885,21 +889,21 @@ void main() {
       float tb = clamp(dot(w, dir) / L, 0.0, 1.0);
       rach = min(rach, length(w - dir * tb * L) + 0.004);
       for (int i = 1; i <= 4; i++) {
-        float ti = float(i) / 4.3;
+        float ti = float(i) / 4.6;
         vec2 c = B + dir * ti * L + vec2(-dir.y, dir.x) * (mod(float(i), 2.0) - 0.5) * 0.045;
         vec2 p = r - c;
         vec2 e = vec2(dot(p, vec2(-dir.y, dir.x)), dot(p, dir));
-        float gw = 0.032 * gs;
-        float d = length(e / vec2(gw, gw * 2.3));
+        float gw = 0.023 * gs;
+        float d = length(e / vec2(gw, gw * 3.2));
         float hit = smoothstep(1.0, 0.78, d);
         if (hit > g) { g = hit; tone = fract(vSeed * 5.3 + float(i * 7 + j) * 0.29); gl = 1.0 - d; }
       }
     }
     float rr = smoothstep(0.022, 0.009, rach);
     a = max(rr, g);
-    vec3 green = vec3(0.11, 0.16, 0.032), gold = vec3(0.33, 0.235, 0.050);      // 青 … 金 (amber, not lemon)
-    float ripe = 0.25 + 0.65 * fract(vSeed * 9.1);
-    alb = mix(green, gold, clamp(ripe + (tone - 0.5) * 0.7, 0.0, 1.0)) * mix(0.62, 1.05, gl) * (0.78 + 0.22 * fract(vSeed * 5.3));   // each grain its own shade
+    vec3 green = vec3(0.10, 0.17, 0.035), gold = vec3(0.25, 0.22, 0.065);      // loop 4: 青綠 … 金綠 (the orange beads read as confetti)
+    float ripe = 0.15 + 0.60 * fract(vSeed * 9.1);
+    alb = mix(green, gold, clamp(ripe + (tone - 0.5) * 0.7, 0.0, 1.0)) * mix(0.75, 1.0, gl) * (0.78 + 0.22 * fract(vSeed * 5.3));   // each grain its own shade
     alb = mix(alb, vec3(0.12, 0.17, 0.035), rr * (1.0 - g));                   // the bare branches stay green
     alb *= mix(0.65, 1.0, smoothstep(-0.9, 0.3, r.y));
     shine = g * smoothstep(0.2, 0.9, gl);
@@ -908,7 +912,7 @@ void main() {
   float backlit = pow(saturate(dot(normalize(vWorld - uCam), uLightDir) * 0.5 + 0.5), 3.0);   // the sun ahead rims the grains
   vec3 col = alb * (uLightCol * (0.55 + 0.25 * shine + (0.55 + 1.6 * uWarm) * backlit * shine) * vLight + uAmbSky * 0.9 + uAmbGround);
   col = fog(col, distance(uCam, vWorld), normalize(vWorld - uCam));
-  float farFade = 1.0 - smoothstep(10.0, 16.0, distance(uCam, vWorld));          // far heads melt into the field
+  float farFade = 1.0 - smoothstep(6.0, 12.0, distance(uCam, vWorld));   // loop 4: far heads melt into the field's gold-green          // far heads melt into the field
   fragColor = vec4(finish(col), clamp(a, 0.0, 1.0) * farFade);                   // alpha → MSAA coverage
 }`;
 
@@ -941,6 +945,7 @@ void main() {
   float d = length(vUV);
   float n = noise(vUV * 2.6 + vSeed * 37.0) * 0.65 + noise(vUV * 6.1 + vSeed * 11.0) * 0.35;
   float a = smoothstep(1.0, 0.50, d + (n - 0.5) * 0.55) * vAlpha;
+  a *= 1.0 - 0.9 * uWarm * exp(-(1.0 - dot(normalize(vW - uCam), uSunDir)) * 120.0);   // 稻田 loop 4: 剛做完 — the low sun is never hidden
   a *= smoothstep(vBase - 15.0, vBase + 35.0 + 25.0 * n, vW.y);                // flat base
   if (uBeacon > 0.01) {                                                         // keep the 等你 star clear
     vec2 uv = gl_FragCoord.xy / uRes;
@@ -1315,7 +1320,7 @@ function lighting(sk) {
   cloudLit = mix3(cloudLit, [1.35, 1.02, 0.72], warm * 0.45); cloudShade = mix3(cloudShade, [0.62, 0.55, 0.55], warm * 0.35);   // 稻田 loop 2: clouds catch the low gold too
   cloudLit = mix3(cloudLit, [0.10, 0.12, 0.18], night); cloudShade = mix3(cloudShade, [0.03, 0.035, 0.06], night);
   // ambient: sky dome and ground bounce
-  let ambSky = scale3(mix3(zenith, horizonC, 0.5), lerp(0.38, 0.8, cloud) * (1 - night) + night * 0.9);
+  let ambSky = scale3(mix3(zenith, horizonC, 0.5), (lerp(0.38, 0.8, cloud) * (1 - night) + night * 0.9) * lerp(1.0, 0.6, warm));   // loop 4: less sky fill at golden hour → backlit tops, dark under
   ambSky = mix3(ambSky, [0.012, 0.018, 0.040], night);
   let ambGround = mix3(scale3([0.10, 0.09, 0.04], 0.4 + 0.5 * sunI), [0.004, 0.005, 0.008], night);
   // grass palette (linear): yellow-green, green, blue-green, dry straw; tips lighter
