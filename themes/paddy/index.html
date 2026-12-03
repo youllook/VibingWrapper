@@ -287,17 +287,38 @@ vec3 finish(vec3 c) {
 }
 // the blade lighting model (Quick_Grass): wrap diffuse, Blinn-Phong sheen, fake backscatter translucency, hemisphere ambient,
 // cloud shadow, gust sheen, aerial perspective. Used per fragment near, per vertex far.
+// 稻田 (after the taste loop): canopy self-shadowing. From a point inside the crop, follow the ray to the sun up to
+// the canopy top and count how much crop it crosses: the rows (hills every 0.40 m across, cf. ROW_X in JS) are dense,
+// the gaps between them thin. Tops see the sun, the lower canopy is in the crop's own shade — more so the lower the
+// sun — and the row gaps let light slant in as streaks.
+float canopyShadow(vec3 w) {
+  float top = terrainH(w.xz) + 0.86;
+  float depth = max(top - w.y, 0.0);
+  if (depth < 0.005) return 1.0;
+  float s = max(uLightDir.y, 0.07);
+  vec2 step2 = uLightDir.xz / s * depth;                      // horizontal run of the ray inside the canopy
+  float dens = 0.0;
+  for (int i = 0; i < 3; i++) {
+    vec2 q = w.xz + step2 * ((float(i) + 0.5) / 3.0);
+    float dx = abs(fract(q.x / 0.40 + 0.5) - 0.5) * 0.40;    // distance to the nearest row centre (m)
+    dens += smoothstep(0.17, 0.05, dx) * (0.55 + 0.9 * noise(q * 7.0)) + 0.12;
+  }
+  float L = depth / s * (dens / 3.0);
+  return mix(0.22, 1.0, exp(-L * 1.9));                    // some light always scatters down through the leaves
+}
 vec3 shadeBlade(vec3 albedo, vec3 N, vec3 V, float heightPercent, float lodFade, float g, float shade, vec3 world) {
   float wrap = 0.18;                                                          // v2: 0.35 flattened every blade to the same value
   float dotNL = saturate((dot(N, uLightDir) + wrap) / (1.0 + wrap));
-  vec3 direct = uLightCol * dotNL * shade * mix(0.18 - 0.12 * uWarm, 1.0, smoothstep(0.25 + 0.3 * uWarm, 0.95, heightPercent));   // low sun: only the tops catch it   // 稻田 loop 2: the canopy shades its own lower half
+  float cs = mix(canopyShadow(world), 1.0, lodFade * 0.5);                    // far blades: half (they are a few px; the average darkens the field)
+  vec3 direct = uLightCol * dotNL * shade * cs;
   vec3 H = normalize(uLightDir + V);
   float spec = pow(saturate(dot(N, H)), 36.0) * (0.16 + 0.45 * heightPercent) * (1.0 + 0.4 * max(g, 0.0)) * shade * (1.0 - 0.6 * lodFade);
   float back = saturate((dot(V, -uLightDir) + wrap) / (1.0 + wrap));
-  vec3 scatter = uLightCol * back * (0.36 + 1.1 * uWarm) * albedo * (1.0 - 0.5 * lodFade) * pow(heightPercent, 1.4) * shade;   // 稻田 loop 2: 剛做完 — low sun glows through the leaf tips
-  vec3 amb = mix(uAmbGround, uAmbSky, N.y * 0.5 + 0.5) * mix(0.12, 1.0, heightPercent * heightPercent) * (1.0 + 1.6 * smoothstep(0.35, 0.7, uSway));   // loop 5: leaves laid over by the wind face the sky   // v2: the lower canopy gets little sky (稻田 loop 2: less → deeper gaps)
-  vec3 col = albedo * (direct + amb) + uLightCol * spec * 0.6 * mix(1.0, 0.15, lodFade) + scatter;   // 稻田 loop 1: far blades' sheen was a white patch
-  col = mix(col, vec3(dot(col, vec3(0.3, 0.55, 0.15))) * vec3(1.0, 1.15, 0.70) * 1.6, saturate(g) * 0.7 * (1.0 - 0.7 * lodFade));   // 稻田 loop 2: a wave crest turns the leaves' pale undersides up
+  vec3 scatter = uLightCol * back * (0.36 + 1.1 * uWarm) * albedo * (1.0 - 0.5 * lodFade) * pow(heightPercent, 1.4) * shade * cs;   // 稻田 loop 2: 剛做完 — low sun glows through the leaf tips
+  vec3 amb = mix(uAmbGround, uAmbSky, N.y * 0.5 + 0.5) * mix(0.22, 1.0, heightPercent * heightPercent) * (1.0 + 1.6 * smoothstep(0.35, 0.7, uSway));   // loop 5: leaves laid over by the wind face the sky   // v2: the lower canopy gets little sky (稻田 loop 2: less → deeper gaps)
+  amb *= mix(vec3(0.75, 1.10, 0.60), vec3(1.0), heightPercent);              // light bounced inside the crop is green, not sky-grey
+  vec3 col = albedo * (direct + amb) + uLightCol * spec * 0.30 * mix(vec3(1.0), vec3(0.75, 1.0, 0.45), 0.6) * mix(1.0, 0.15, lodFade) + scatter;   // sheen tinted (white read as wire)   // 稻田 loop 1: far blades' sheen was a white patch
+  col *= 1.0 + saturate(g) * 0.9 * vec3(1.15, 1.05, 0.55) * (1.0 - 0.5 * lodFade);   // crest: brighter yellow-green (the grey mix read as frost)   // 稻田 loop 2: a wave crest turns the leaves' pale undersides up
   col *= 1.0 + 0.7 * g;                                                      // the gust crest catches the light, the trough behind it darkens
   return fog(col, distance(uCam, world), -V);
 }
@@ -375,7 +396,7 @@ void main() {
   baseC = mix(baseC, uColD, smoothstep(0.62, 0.9, fm.y) * 0.7);
   vec3 tipC = mix(uTipA, uTipB, hc.y);
   float hue = fract(hc.x * 5.3 + hv.z * 2.1);                                      // 稻田 loop 5: deep green, bright green and yellow-tipped leaves
-  baseC = mix(baseC, uColC * 0.85, step(0.66, hue) * 0.7); tipC = mix(tipC, uColB * 1.6, step(0.66, hue) * 0.6); tipC = mix(tipC, vec3(0.24, 0.26, 0.05), step(hue, 0.18) * 0.6);
+  baseC = mix(baseC, uColC * 0.85, step(0.66, hue) * 0.7); tipC = mix(tipC, vec3(0.06, 0.16, 0.035), step(0.66, hue) * 0.6); tipC = mix(tipC, vec3(0.24, 0.26, 0.05), step(hue, 0.18) * 0.6);
   tipC = mix(tipC, uColD * 1.6, smoothstep(0.62, 0.9, fm.y) * 0.5);
   float buried = mix(0.32, 1.0, smoothstep(0.65, 1.25, randomHeight));             // v2: short blades are under the canopy → darker
   vec3 highC = mix(baseC, tipC, easeIn(heightPercent, 2.2)) * randomShade * mix(buried, 1.0, highLODOut);
@@ -436,7 +457,6 @@ void main() {
   float defocus = smoothstep(2.6, 0.7, distance(uCam, vWorld));
   float alpha = mix(1.0, smoothstep(0.0, 0.85, edgeD) * 0.78, defocus);
   vec3 lit = shadeBlade(albedo, N, V, heightPercent, lodFade, g, vLight, vWorld);
-  lit = mix(lit, vec3(dot(lit, vec3(0.3, 0.55, 0.15))) * vec3(0.9, 1.05, 0.85), defocus * 0.18);   // a blurred blade loses a little contrast
   fragColor = vec4(finish(lit), alpha);
 #endif
 }`;
@@ -903,7 +923,7 @@ void main() {
     }
     float rr = smoothstep(0.022, 0.009, rach);
     a = max(rr, g);
-    vec3 green = vec3(0.10, 0.17, 0.035), gold = vec3(0.25, 0.22, 0.065);      // loop 4: 青綠 … 金綠 (the orange beads read as confetti)
+    vec3 green = vec3(0.10, 0.17, 0.035), gold = vec3(0.30, 0.25, 0.060);      // loop 4: 青綠 … 金綠 (the orange beads read as confetti)
     float ripe = 0.15 + 0.60 * fract(vSeed * 9.1);
     alb = mix(green, gold, clamp(ripe + (tone - 0.5) * 0.7, 0.0, 1.0)) * mix(0.75, 1.0, gl) * (0.78 + 0.22 * fract(vSeed * 5.3));   // each grain its own shade
     alb *= mix(0.45, 1.0, smoothstep(0.0, 0.35, gl));                          // loop 5: each grain's rim darker → separate grains
@@ -913,7 +933,8 @@ void main() {
   }
   if (a < 0.12) discard;
   float backlit = pow(saturate(dot(normalize(vWorld - uCam), uLightDir) * 0.5 + 0.5), 3.0);   // the sun ahead rims the grains
-  vec3 col = alb * (uLightCol * (0.55 + 0.25 * shine + (0.55 + 1.6 * uWarm) * backlit * shine) * vLight + uAmbSky * 0.9 + uAmbGround);
+  float cs = canopyShadow(vWorld);                                              // hanging tips dip into the crop's shade
+  vec3 col = alb * (uLightCol * (0.55 + 0.25 * shine + (0.55 + 1.6 * uWarm) * backlit * shine) * vLight * cs + uAmbSky * 0.9 + uAmbGround);
   col = fog(col, distance(uCam, vWorld), normalize(vWorld - uCam));
   float farFade = 1.0 - smoothstep(6.0, 12.0, distance(uCam, vWorld));   // loop 4: far heads melt into the field's gold-green          // far heads melt into the field
   fragColor = vec4(finish(col), clamp(a, 0.0, 1.0) * farFade);                   // alpha → MSAA coverage
@@ -1332,7 +1353,7 @@ function lighting(sk) {
   // field comes from the green-yellow panicles alone
   const colA = [0.045, 0.14, 0.015], colB = [0.030, 0.12, 0.018], colC = [0.020, 0.095, 0.025], colD = [0.10, 0.10, 0.03];   // 稻田 loop 2: vivid leaf green (the heads carry the gold)
   const tipA = [0.10, 0.28, 0.035], tipB = [0.17, 0.30, 0.040];   // 稻田 loop 2: green-yellow tips (gold tips read olive)
-  const exposure = lerp(0.82, 2.4, night) * lerp(1.0, 1.08, warm) * lerp(1.0, 1.25, Math.pow(lowSun, 2) * (1 - night));   // v2: 1.0 by day pushed the lit blades into ACES' flat shoulder
+  const exposure = lerp(0.90, 2.4, night) * lerp(1.0, 1.08, warm) * lerp(1.0, 1.25, Math.pow(lowSun, 2) * (1 - night));   // v2: 1.0 by day pushed the lit blades into ACES' flat shoulder
   return { sunDir, moonDir, lightDir, lightCol, sunCol: scale3(sunCol, 1.4 * sk.sunUp), zenith, horizonC, hazeCol, cloudLit, cloudShade, ambSky, ambGround, colA, colB, colC, colD, tipA, tipB, exposure };
 }
 
