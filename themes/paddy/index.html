@@ -378,10 +378,6 @@ void main() {
   vec4 clipRoot = uViewProj * vec4(bladePos, 1.0);
   float calm = smoothstep(-0.45, -0.95, clipRoot.x / max(clipRoot.w, 0.01));
   wl *= 1.0 - 0.55 * calm;
-  { // (after the loop) the row along the bund flops out over it, so the crop's edge is ragged, not a row of blocks
-    float dxB = floor((root.x - 0.9) / 46.0 + 0.5) * 46.0 + 0.9 - root.x;
-    wl.x += sign(dxB) * (0.30 + 0.35 * hc.x) * smoothstep(1.05, 0.50, abs(dxB)) * (1.0 - bund);
-  }
   float windLeanAngle = length(wl);
   vec3 windAxis = windLeanAngle > 1e-4 ? vec3(-wl.y, 0.0, wl.x) / windLeanAngle : vec3(0.0, 0.0, 1.0);   // lean toward (wl.x, wl.y)
   windLeanAngle = min(windLeanAngle, 1.35) * heightPercent;
