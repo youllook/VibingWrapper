@@ -6,6 +6,7 @@ import { SEG, FAR_SEG, STREET, Strip, buildSegment, buildFarSegment } from './ci
 import { makePaperPlane } from './plane.js';
 import { makeCityMaterial, makeGroundMaterial, makePlaneMaterial, NIGHT, TRAVEL, CANYON } from './paper.js';
 import { makeMotionBlur } from './post.js';
+import { createPost } from './lib/post-fx.js';   // ?post=0 關後製、1 開但不改畫面、2 只套目標圖 LUT、3 暖金電影＋LUT（預設）；?p.<參數>=值 覆寫
 import { makeTrain } from './train.js';
 
 const Q = new URLSearchParams(location.search);
@@ -96,6 +97,20 @@ scene.add(planeShadow);
 
 const mb = num('mb', 1) > 0 ? makeMotionBlur(renderer, camera) : null;
 
+// 共用後製（2026-12-04 用戶選「暖金電影」當預設）
+// lib/lut-target.png：用 themes/_lib/make-lut.py 從中性截圖對 docs/paper-plane/target.png 算出來（白天構圖）
+const LUT = { lut: 'lib/lut-target.png', lutMix: 1 };
+const LOOKS = {
+  1: {},                                                       // 開但全中性：應該跟關掉一模一樣
+  2: { ...LUT },                                               // 只套 LUT：最接近目標圖的白紙調
+  3: { ...LUT, bloom: 0.25, threshold: 1.0, contrast: 1.12, sat: 1.08, warm: 0.09, cool: 0.10, vignette: 0.38, grain: 0.035 },   // 暖金電影
+};
+const postLook = LOOKS[num('post', 3)];
+const POST = postLook ? createPost(renderer, postLook) : null;
+if (POST) for (const [k, v] of Q) if (k.startsWith('p.')) { const key = k.slice(2); POST.params[key] = isNaN(+v) ? v : +v; }
+const _ds = new THREE.Vector2();
+function resizePost() { if (mb) mb.resize(); if (POST) { renderer.getDrawingBufferSize(_ds); POST.setSize(_ds.x, _ds.y); } }
+
 if (Q.has('ref')) {
   const img = document.createElement('img');
   img.src = '../../docs/paper-plane/target.png';
@@ -106,7 +121,7 @@ if (Q.has('ref')) {
 function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
-  if (mb) mb.resize();
+  resizePost();
 }
 addEventListener('resize', resize); resize();
 
@@ -282,17 +297,24 @@ function step(now, dt) {
   draw();
 }
 function draw() {
+  const out = POST ? POST.target : null;     // 有後製：城市＋飛機先畫進後製畫布，最後一起調色輸出
   renderer.autoClear = true;
-  if (mb) mb.render(scene, cur.speed * cur.mb); else renderer.render(scene, camera);
+  if (mb) mb.render(scene, cur.speed * cur.mb, out); else { renderer.setRenderTarget(out); renderer.render(scene, camera); }
   renderer.autoClear = false;                // 不清深度：模糊那一關已把城市深度寫回，飛機會被空橋擋住
+  renderer.setRenderTarget(out);
   renderer.render(planeScene, camera);
   renderer.autoClear = true;
+  if (POST) {
+    // LUT 是用白天畫面算的：夜裡（含「不在」）照樣套會把暗部抬灰，所以跟著夜晚程度淡出
+    POST.params.lutMix = (postLook.lutMix ?? 0) * (1 - night);
+    POST.render(performance.now() / 1000, null);
+  }
 }
 requestAnimationFrame(frame);
 
 window.theme = {
   CAM, PLANE, scene, camera, renderer, STATES, PARAMS: STATES, CONFIG, applyState,
-  draw, resizePost: () => mb && mb.resize(), cityReady: Promise.resolve(),
+  draw, resizePost, post: POST, cityReady: Promise.resolve(),
   requestState: () => stateName, setState: (n) => { stateName = n; },
   setSessions: (a) => { sessions = a || []; },
   // 測試：立刻找橋俯衝／立刻翻滾；flight 看目前飛行狀態
@@ -301,7 +323,7 @@ window.theme = {
   advance: (sec) => { for (let i = 0; i < sec * 30; i++) step(performance.now(), 1 / 30); },
   get flight() { return { clk, dive, nextDive, rollT, y: plane.position.y, d: plane.position.distanceTo(camera.position) }; },
   shot: async (name = 'shot.png') => {
-    renderer.setPixelRatio(1); renderer.setSize(1920, 1080, false); camera.aspect = 16 / 9; camera.updateProjectionMatrix(); if (mb) mb.resize();
+    renderer.setPixelRatio(1); renderer.setSize(1920, 1080, false); camera.aspect = 16 / 9; camera.updateProjectionMatrix(); resizePost();
     step(performance.now(), 0);
     const blob = await new Promise((r) => renderer.domElement.toBlob(r, name.endsWith('.jpg') ? 'image/jpeg' : 'image/png', 0.9));
     const r = await fetch('/_save/' + name, { method: 'PUT', body: blob }); return r.status;

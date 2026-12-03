@@ -47,15 +47,15 @@ export function makeMotionBlur(renderer, camera) {
   const pcam = new THREE.Camera();
   return {
     resize() { const s = renderer.getDrawingBufferSize(new THREE.Vector2()); rt.setSize(s.x, s.y); rt.depthTexture.image.width = s.x; rt.depthTexture.image.height = s.y; mat.uniforms.uRes.value.copy(s); },
-    // dz：快門時間內城市往 +Z 移動的距離（m）
-    render(scene, dz) {
+    // dz：快門時間內城市往 +Z 移動的距離（m）；out：輸出目標（null＝螢幕，或共用後製的 post.target）
+    render(scene, dz, out = null) {
       camera.updateMatrixWorld();
       const u = mat.uniforms;
       u.uProjInv.value.copy(camera.projectionMatrixInverse); u.uViewInv.value.copy(camera.matrixWorld);
       u.uPV.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       u.uDz.value = dz;
       renderer.setRenderTarget(rt); renderer.render(scene, camera);
-      renderer.setRenderTarget(null); renderer.render(pscene, pcam);
+      renderer.setRenderTarget(out); renderer.render(pscene, pcam);
     },
   };
 }
