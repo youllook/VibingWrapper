@@ -50,7 +50,7 @@ float sphT(vec3 ro, vec3 rd, vec3 c, float r) {
 vec3 eyeSky(vec3 d) {
 	vec3 c = mix(vec3(0.005, 0.012, 0.02), vec3(0.08, 0.13, 0.17), smoothstep(-0.1, 0.9, d.y));
 	c += vec3(1.0, 0.96, 0.88) * 1.5 * pow(max(dot(d, normalize(sun_to)), 0.0), 150.0);   // a soft, weak sun glint
-	c += vec3(0.75, 0.85, 0.95) * 0.45 * smoothstep(0.965, 0.985, dot(d, normalize(vec3(-0.35, 1.0, -0.45))));
+	c += vec3(0.75, 0.85, 0.95) * 0.38 * smoothstep(0.945, 0.99, dot(d, normalize(vec3(-0.35, 1.0, -0.45))));
 	return c;
 }
 
@@ -101,7 +101,7 @@ void fragment() {
 		ALBEDO = vec3(0.0);
 		SPECULAR = 0.0;
 		ROUGHNESS = 1.0;
-		EMISSION = col * lit;
+		EMISSION = min(col * lit, vec3(0.85));   // never brighter than white: the glow is for the sun on the sea
 	} else {
 		discard;
 	}
