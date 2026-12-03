@@ -502,7 +502,11 @@ void main() {
   carpet = mix(carpet, vec3(0.24, 0.21, 0.05) * 0.62, 0.10 + 0.40 * pp.x + 0.12 * tex);   // 稻田: plots ripen gold-green at their own pace
   carpet *= 0.92 + 0.16 * noise(p * vec2(3.3, 0.6));                            // far rows: streaks running away from us
   carpet = mix(carpet, baseC * 0.42, pp.y * far * 0.8);                          // grassy bunds between plots
-  carpet *= mix(1.0, 0.74 * (0.82 + 0.36 * noise(p * vec2(0.35, 0.07))), smoothstep(35.0, 90.0, dist));   // (after the loop) far crop: as dark as the blades in front of it, streaked
+  carpet *= mix(1.0, 0.74 * (0.82 + 0.36 * noise(p * vec2(0.35, 0.07))), smoothstep(35.0, 90.0, dist));
+  // (after the loop) beyond the last blades the crop still has grain: crop rows and specks of gold at pixel scale
+  float grain = noise(p * vec2(1.6, 0.10)) * 0.6 + noise(p * vec2(4.5, 0.35)) * 0.4;
+  carpet *= mix(1.0, 0.70 + 0.60 * grain, smoothstep(55.0, 80.0, dist));
+  carpet = mix(carpet, vec3(0.20, 0.17, 0.045) * 0.6, smoothstep(0.62, 0.8, noise(p * vec2(2.7, 0.22))) * 0.5 * smoothstep(55.0, 80.0, dist));   // (after the loop) far crop: as dark as the blades in front of it, streaked
   vec3 albedo = mix(soil, carpet, far);
   float bm = bundMask(p);
   float be = bundEdge(p);
@@ -511,7 +515,7 @@ void main() {
   earth = mix(earth, earth * 1.25 + vec3(0.02, 0.015, 0.01), smoothstep(0.16, 0.04, abs(be - 0.06 - 0.05 * noise(p * vec2(0.5, 0.2)))) * 0.7);   // the worn footpath
   vec3 turf = mix(vec3(0.05, 0.095, 0.022), vec3(0.11, 0.12, 0.04), noise(p * vec2(7.0, 3.0)));
   vec3 bundC = mix(earth, turf, smoothstep(0.14, 0.34, be + (noise(p * vec2(5.0, 1.5)) - 0.5) * 0.18));
-  albedo = mix(albedo, bundC, bm * (1.0 - far * 0.5));   // 田埂: worn earth down the middle, turf on the shoulders   // dry trodden earth, grass tufts   // 田埂: bare earth and grass
+  albedo = mix(albedo, bundC, smoothstep(0.62, 0.40, be) * (1.0 - far * 0.5));   // soft edge (the crop's own edge is the blades)   // 田埂: worn earth down the middle, turf on the shoulders   // dry trodden earth, grass tufts   // 田埂: bare earth and grass
   float dotNL = saturate((dot(N, uLightDir) + 0.3) / 1.3);
   float shade = lightAt(p);
   // far-field wind: the carpet shimmers with the wind strength field, and the gust crest brightens it
@@ -625,7 +629,7 @@ void main() {
     vec2 pp = paddyPlot(p);
     carpet = mix(carpet, vec3(0.24, 0.21, 0.05) * 0.62, 0.10 + 0.40 * pp.x);
     carpet = mix(carpet, baseC * 0.42, pp.y * 0.8 * smoothstep(1500.0, 300.0, dist));
-    carpet *= 0.74 * (0.82 + 0.36 * noise(p * vec2(0.35, 0.07)));
+    carpet *= 0.74 * (0.82 + 0.36 * noise(p * vec2(0.35, 0.07))) * (0.70 + 0.60 * (noise(p * vec2(1.6, 0.10)) * 0.6 + noise(p * vec2(4.5, 0.35)) * 0.4));
     float dotNL = saturate((uLightDir.y + 0.3) / 1.3);
     float shade = lightAt(p);
     float wave = length(windLean(p));
@@ -724,13 +728,13 @@ void main() {
       if (M.z < 0.002) continue;
       float base = ridgeNear(M.x) - M.y * 0.06;
       vec2 q = vec2(a - M.x, elev - base) / M.y;
-      if (abs(q.x) > 1.9 || q.y < -0.05 || q.y > 3.4) continue;
+      if (abs(q.x) > 2.7 || q.y < -0.05 || q.y > 3.4) continue;
       float mpx = 0.45 / (uRes.y * 0.6 * M.y);
       vec3 lk = uLightCol * 0.55 + uAmbSky * 1.3;
       lk = vec3(dot(lk, vec3(0.30, 0.55, 0.15))) * mix(vec3(1.0), normalize(uLightCol + 1e-3) * 1.7, 0.25);   // (after the loop) light the shed with neutral daylight (sky blue × warm sun went violet)
       float rate = uMillB[i].x, lamp = uMillB[i].y * (1.0 - 0.95 * uSunUp * (1.0 - uNight)), ph = uMillB[i].z;   // no lamp in daylight
       // smoke: a plume from the chimney top leaning downwind, thicker and faster when busy
-      vec2 sq = q - vec2(0.45, 1.16);
+      vec2 sq = q - vec2(0.55, 1.15);   // the stovepipe
       float amt = saturate(rate / 1.4);
       if (amt > 0.01 && sq.y > 0.0) {
         float lean = (0.25 + 0.25 * rate) * sq.y * sq.y;
@@ -741,37 +745,53 @@ void main() {
         vec3 smokeC = mix(vec3(0.62, 0.62, 0.64) * lk, uHazeCol, 0.35);
         col = mix(col, smokeC, sm * 0.75 * M.z);
       }
-      // the cabin: timber walls, a dark gable roof with a little overhang, chimney, a window and a door
-      float wallD = box(q, vec2(-0.72, 0.0), vec2(0.72, 0.56));
-      float roofD = min(q.y - 0.50, (1.0 - q.y) - abs(q.x) * (0.50 / 0.90));
-      float chimD = box(q, vec2(0.38, 0.62), vec2(0.52, 1.16));
-      float wall = smoothstep(-mpx, mpx, wallD), roof = smoothstep(-mpx, mpx, roofD), chim = smoothstep(-mpx, mpx, chimD);
-      // (after the loop) the long side of the shed, seen at an angle on the sun's side: a lit wall under a roof edge
-      vec2 sq2 = vec2(q.x * sideL, q.y);
-      float sideD = box(sq2, vec2(0.72, 0.0), vec2(1.30, 0.50 - (sq2.x - 0.72) * 0.05));
-      float eaveD = min(box(sq2, vec2(0.66, 0.46 - (sq2.x - 0.72) * 0.05), vec2(1.36, 0.60 - (sq2.x - 0.72) * 0.16)), (1.0 - q.y) - abs(q.x) * (0.50 / 0.90) + 0.6);
-      float side = smoothstep(-mpx, mpx, sideD), eave = smoothstep(-mpx, mpx, eaveD) * (1.0 - roof);
-      float cov = max(max(max(wall, roof), chim), max(side, eave));
+      // (after the loop, user's reference) a field hut: a wide low hipped roof of rusty weathered tin, deep shade
+      // under the eaves, dark old board walls with an open bay, raised on short posts; a tall tree beside it
+      float ax = abs(q.x);
+      float roofD = min(min(q.y - 0.42 + 0.02 * ax, 0.95 - q.y), (1.25 - ax) - (q.y - 0.42) * (0.70 / 0.53));
+      float wallD = box(q, vec2(-1.05, 0.12), vec2(1.05, 0.44));
+      float postD = 1e3;
+      for (int k = 0; k < 4; k++) { float px0 = -1.0 + float(k) * 0.6667; postD = min(postD, box(q, vec2(px0 - 0.035, -0.02), vec2(px0 + 0.035, 0.13))); }
+      float pipeD = box(q, vec2(0.52, 0.80), vec2(0.58, 1.15));
+      // the tree on the far side from the desktop icons: a thin trunk and a ragged crown
+      vec2 tq = q - vec2(1.75, 0.0);
+      float trunkD = max(box(tq, vec2(-0.05 + tq.y * 0.012, -0.02), vec2(0.05 - tq.y * 0.012, 1.05)),
+                         box(vec2(tq.x - (tq.y - 0.8) * 0.45, tq.y), vec2(-0.025, 0.8), vec2(0.025, 1.35)));   // a fork
+      float crownN = noise(tq * 3.2 + 7.0) * 0.6 + noise(tq * 9.0) * 0.4;
+      float crownD = max(max(0.62 - length((tq - vec2(-0.15, 1.45)) * vec2(0.95, 1.35)),
+                             0.50 - length((tq - vec2(0.45, 1.70)) * vec2(1.0, 1.3))),
+                             0.42 - length((tq - vec2(-0.55, 1.15)) * vec2(1.0, 1.5))) + (crownN - 0.5) * 0.42;   // a few lobes, ragged
+      float roof = smoothstep(-mpx, mpx, roofD), wall = smoothstep(-mpx, mpx, wallD) * (1.0 - roof);
+      float post = smoothstep(-mpx, mpx, postD), pipe = smoothstep(-mpx, mpx, pipeD) * (1.0 - roof);
+      float trunk = smoothstep(-mpx, mpx, trunkD), crown = smoothstep(-mpx * 2.0, mpx * 2.0, crownD);
+      float tree = max(trunk, crown) * (1.0 - roof) * (1.0 - wall);
+      float cov = max(max(max(roof, wall), max(post, pipe)), tree);
       if (cov < 0.002) continue;
-      float plank = 0.9 + 0.1 * step(0.5, fract(q.x * 16.0));                                              // 稻田: corrugated sheet walls
-      float grime = 0.75 + 0.25 * noise(q * vec2(9.0, 5.0)) - 0.25 * smoothstep(0.25, 0.0, q.y);   // rain streaks, mud splash at the foot
-      vec3 c = vec3(0.30, 0.26, 0.18) * plank * grime * (0.78 + 0.22 * sideL * sign(q.x + 1e-4) * 0.0) * lk;      // the gable end faces us
-      c *= 1.0 - 0.35 * smoothstep(0.1, -0.05, roofD - 0.05) * wall;                                       // eave shadow under the roof
-      vec3 roofC = mix(vec3(0.10, 0.10, 0.10), vec3(0.16, 0.09, 0.05), noise(q * 6.0) * 0.6) * mix(0.65, 1.15, step(0.0, q.x * sideL)) * lk;                  // rusty tin roof                  // the sun-side slope is lighter
-      c *= 0.66;                                                                                            // the gable end is turned from the sun
-      vec3 sideC = vec3(0.30, 0.27, 0.20) * (0.9 + 0.1 * step(0.5, fract(sq2.x * 14.0))) * (0.8 + 0.25 * noise(q * vec2(8.0, 4.0))) * lk;
-      sideC *= 1.0 - 0.35 * smoothstep(0.42, 0.50, q.y);                                                       // under the eave
-      c = mix(c, sideC, side * (1.0 - wall));
-      c = mix(c, roofC * 0.9, eave * (1.0 - wall));
-      c = mix(c, roofC, roof);
-      c = mix(c, vec3(0.30, 0.24, 0.20) * lk, chim * (1.0 - roof));
-      float win = smoothstep(-mpx, mpx, box(q, vec2(-0.50, 0.20), vec2(-0.20, 0.42)));
-      float door = smoothstep(-mpx, mpx, box(q, vec2(0.10, 0.0), vec2(0.32, 0.40)));
-      c = mix(c, vec3(0.09, 0.07, 0.06) * lk, max(win * (1.0 - lamp), door * 0.8));
+      // roof: corrugations running down the slope, rust streaks, the sun-facing hip end lighter
+      float corr = 0.88 + 0.12 * step(0.5, fract(q.x * 30.0));
+      float rust = smoothstep(0.35, 0.8, noise(vec2(q.x * 7.0, q.y * 1.5)));
+      vec3 roofC = mix(vec3(0.17, 0.15, 0.13), vec3(0.24, 0.12, 0.06), rust * 0.8) * corr * (0.8 + 0.3 * noise(q * vec2(20.0, 3.0)));
+      float hipEnd = step(0.55, ax) * step(0.0, q.x * sideL);
+      roofC *= mix(0.95, 1.30, hipEnd) * mix(1.0, 0.75, step(0.55, ax) * step(q.x * sideL, 0.0));
+      roofC *= 1.0 - 0.25 * smoothstep(0.50, 0.42, q.y);                                                     // the eave edge
+      roofC *= lk * 0.85;
+      // walls: dark weathered boards in deep shade, one open bay, a lighter board here and there
+      float board = 0.85 + 0.15 * step(0.5, fract(q.x * 22.0 + 0.3 * noise(q * 3.0)));
+      vec3 wallC = vec3(0.075, 0.058, 0.042) * board * (0.75 + 0.5 * noise(q * vec2(14.0, 3.0))) * lk;
+      wallC *= mix(0.55, 1.0, smoothstep(0.42, 0.20, q.y));                                                  // shade under the overhang
+      float bay = smoothstep(-mpx, mpx, box(q, vec2(-0.10, 0.12), vec2(0.45, 0.38)));
+      wallC = mix(wallC, vec3(0.03, 0.025, 0.02) * lk, bay * 0.85);
+      float win = smoothstep(-mpx, mpx, box(q, vec2(-0.75, 0.20), vec2(-0.48, 0.36)));
+      wallC = mix(wallC, vec3(0.05, 0.04, 0.035) * lk, win * (1.0 - lamp));
+      vec3 c = mix(wallC, roofC, roof);
+      c = mix(c, vec3(0.06, 0.05, 0.04) * lk, post * (1.0 - roof) * (1.0 - wall));
+      c = mix(c, vec3(0.16, 0.09, 0.05) * lk, pipe);
+      vec3 treeC = mix(vec3(0.05, 0.035, 0.025), vec3(0.04, 0.075, 0.03) * (0.55 + 0.9 * crownN) * (1.0 + 0.4 * smoothstep(-0.3, 0.6, (tq.x + 0.05) * sideL)) * mix(0.6, 1.15, smoothstep(1.0, 2.1, tq.y)), crown) * landLight;
+      c = mix(c, treeC, tree);
       c = mix(c, uHazeCol, 0.10);
       col = mix(col, c, cov * M.z);
-      col = mix(col, vec3(1.0, 0.70, 0.36) * 1.2, win * lamp * M.z);                                       // lamp-lit window
-      col += vec3(1.0, 0.66, 0.32) * exp(-length(q - vec2(-0.35, 0.31)) * 7.0) * 0.16 * lamp * M.z;     // its glow
+      col = mix(col, vec3(1.0, 0.70, 0.36) * 1.2, win * lamp * M.z * (1.0 - roof));                         // lamp-lit window
+      col += vec3(1.0, 0.66, 0.32) * exp(-length(q - vec2(-0.62, 0.28)) * 7.0) * 0.16 * lamp * M.z;     // its glow
     }
     }
   }
@@ -1167,7 +1187,7 @@ const VERTS_HIGH = (SEG_HIGH + 1) * 2, VERTS_LOW = (SEG_LOW + 1) * 2;
 // terrain grid: rows geometric in z, columns span the view trapezoid
 let terrainCount = 0, bufTerrain, idxTerrain;
 function buildTerrain() {
-  const ROWS = 90, COLS = 64, z0 = 0.3, z1 = 160;
+  const ROWS = 140, COLS = 256, z0 = 0.3, z1 = 160;   // (after the loop) fine enough that the 0.9 m bund isn't cut into steps
   const verts = new Float32Array((ROWS + 1) * (COLS + 1) * 2);
   const tx = Math.tan(VFOV / 2) * 2.6;
   for (let r = 0; r <= ROWS; r++) {
