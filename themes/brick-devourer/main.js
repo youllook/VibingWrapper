@@ -1,7 +1,7 @@
 // 吞噬者積木版（brick-devourer）
-// 黃昏的積木海：左邊一堆半沉在水裡的積木礁石，右邊同一批積木疊成海洋吞噬者 —— 兩條拱起的觸手＋中間張開的巨口。
-// 礁石堆的磚數比吞噬者少一塊：吞噬者永遠差最後一塊（左上的「眼」），執行中就崩回礁石、再長出來，一直循環。
-// 前景一艘積木小漁船，吞噬者越完整，船就越被吸向那張嘴。
+// 黃昏的積木海。海面下躺著一層層積木；Claude 工作時，積木一塊塊從海底浮上來、在海上蓋出海洋吞噬者 ——
+// 兩條高高拱起的觸手＋一張可以穿過去的拱形巨口。蓋好之後，前景的積木小漁船被吸進嘴裡、穿過隧道、從背後繞出來；
+// 然後吞噬者崩回海底，再蓋一次。低機位仰看，牠比天還高。
 // 搬運引擎沿用拆塔蓋城（swap-build）；做法參考 3d-construction-sequence 技能（MengTo/Skills，MIT）。
 import * as THREE from 'three';
 
@@ -22,15 +22,15 @@ document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0xf0a868, 32, 140);   // 海面遠處融進地平線
-const cam = new THREE.PerspectiveCamera(26, 16 / 9, 1, 300);
+const cam = new THREE.PerspectiveCamera(40, 16 / 9, 0.5, 400);
 
 const hemi = new THREE.HemisphereLight(0x8fa8d8, 0x1e4a78, 1.0);
 const sun = new THREE.DirectionalLight(0xffe0c0, 3.2);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 12, bottom: -12, near: 1, far: 80 });
+Object.assign(sun.shadow.camera, { left: -22, right: 22, top: 18, bottom: -18, near: 1, far: 100 });
 sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.02; sun.shadow.radius = 4; sun.shadow.blurSamples = 12;
-const rim = new THREE.DirectionalLight(0xffb070, 0);   // 逆光：從畫面左邊地平線那顆夕陽來，只勾邊不投影
+const rim = new THREE.DirectionalLight(0xffb070, 0);   // 逆光：從天上那顆看得到的夕陽來，只勾邊不投影
 scene.add(hemi, sun, sun.target, rim, rim.target);
 
 function canvasTex(w, h, paint, srgb = true) {
@@ -139,7 +139,7 @@ const seaMat = new THREE.ShaderMaterial({
       #include <colorspace_fragment>
     }`,
 });
-const TS = 1.0, SEA_X = 28, SEA_Z0 = -75, SEA_Z1 = 15;
+const TS = 1.0, SEA_X = 40, SEA_Z0 = -70, SEA_Z1 = 30;
 const tileGeo = roundBox(TS * 0.992, 0.3, TS * 0.992, 0.05, 2); tileGeo.translate(0, -0.15, 0);
 const NX = Math.round(2 * SEA_X / TS), NZ = Math.round((SEA_Z1 - SEA_Z0) / TS);
 const tiles = new THREE.InstancedMesh(tileGeo, seaMat, NX * NZ);
@@ -169,21 +169,21 @@ const floor = new THREE.Mesh(new THREE.PlaneGeometry(2 * SEA_X, SEA_Z1 - SEA_Z0)
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }` }));
-floor.rotation.x = -Math.PI / 2; floor.position.set(0, -0.9, (SEA_Z0 + SEA_Z1) / 2); scene.add(floor);
+floor.rotation.x = -Math.PI / 2; floor.position.set(0, -2.4, (SEA_Z0 + SEA_Z1) / 2); scene.add(floor);
 // 水磚以外的遠海：一整片同色反光面，霧把它融進地平線
-const farSea = new THREE.Mesh(new THREE.PlaneGeometry(400, 200), new THREE.MeshStandardMaterial({ color: 0x2460a0, roughness: 0.1, envMapIntensity: 1.3 }));
+const farSea = new THREE.Mesh(new THREE.PlaneGeometry(500, 200), new THREE.MeshStandardMaterial({ color: 0x2460a0, roughness: 0.1, envMapIntensity: 1.3 }));
 farSea.rotation.x = -Math.PI / 2; farSea.position.set(0, -0.06, SEA_Z0 - 100); scene.add(farSea);
 for (const s of [-1, 1]) {
-  const side = farSea.clone(); side.scale.set(0.25, (SEA_Z1 - SEA_Z0) / 200, 1); side.position.set(s * (SEA_X + 50), -0.06, (SEA_Z0 + SEA_Z1) / 2); scene.add(side);
+  const side = farSea.clone(); side.scale.set(0.25, (SEA_Z1 - SEA_Z0) / 200, 1); side.position.set(s * (SEA_X + 62.5), -0.06, (SEA_Z0 + SEA_Z1) / 2); scene.add(side);
 }
 
 // ---------- 兩種布局 ----------
-const S = 0.6, AX = -5.0, AZ = 1.2, BX = 4.9, BZ = 1.0;
-// B：吞噬者。每個磚位 [x, y, j, 明暗, 轉角]：x、y 是格點單位的中心（可以不在整數上），j 前後排（0 是面向鏡頭的最前排），
-// 轉角是繞 z 軸轉多少 —— 拱和觸手上的積木沿著曲線排、凸點朝外，拱才是圓的，不是一格格的階梯（第 1 輪自檢）。
+// A：海底的積木（兩層，水面下）；B：吞噬者。同一批積木在兩邊來回，數量剛好一樣（不再「差一塊」）。
+const S = 0.6, BX = 0, BZ = 0;
+// B 的磚位 [x, y, j, 明暗, 轉角]：x、y 是格點單位的中心，j 前後排（0 是嘴的最前排，往後是隧道），
+// 轉角是繞 z 軸轉多少 —— 拱和觸手上的積木沿著曲線排、凸點朝外。
 const B = [], Bvox = new Set();
 const addV = (i, y, j, shade = 1) => { const k = i + ',' + y + ',' + j; if (y < 0 || Bvox.has(k)) return; Bvox.add(k); B.push([i, y + 0.5, j, shade, 0]); };
-const inArch = (cx, cy, r, leg) => cx <= r && (cy <= leg || Math.hypot(cx, cy - leg) <= r);
 // 沿一條折線（密集取樣的點）每隔 1 格放一塊；nrm(x,y,tx,ty) 回傳凸點要朝的方向
 function alongPath(pts, j, shade, nrm, out = B) {
   let acc = 0.5;
@@ -196,86 +196,62 @@ function alongPath(pts, j, shade, nrm, out = B) {
     acc -= seg;
   }
 }
-// 巨口：兩圈拱（腿直立、頂上半圓），往後 4 排；凸點朝外
-const LEG = 3;
-for (const [r, ring] of [[2.2, 0], [3.2, 1]]) {
-  const pts = [[-r, 0], [-r, LEG]];
-  for (let a = 1; a <= 64; a++) { const th = Math.PI - a / 64 * Math.PI; pts.push([r * Math.cos(th), LEG + r * Math.sin(th)]); }
-  pts.push([r, 0]);
-  for (let j = 0; j <= 3; j++) alongPath(pts, j, j === 0 ? 1 : ring === 0 ? 0.14 - j * 0.03 : 0.9, (x, y) => y > LEG ? [x, y - LEG] : [Math.sign(x), 0]);
+const LEG = 4.5;   // 嘴的腿高（格）：裡面要開得過一艘船
+function archPts(r, a0 = 0, a1 = Math.PI, legs = true) {
+  const pts = legs ? [[-r, 0], [-r, LEG]] : [];
+  for (let a = 0; a <= 64; a++) { const th = Math.PI - (a0 + (a1 - a0) * a / 64); pts.push([r * Math.cos(th), LEG + r * Math.sin(th)]); }
+  if (legs) pts.push([r, 0]);
+  return pts;
 }
-// 喉嚨：最後一排把洞封起來（暗）
-for (let i = -1; i <= 1; i++) for (let y = 0; y <= 5; y++) if (inArch(Math.abs(i), y + 0.5, 1.7, LEG)) addV(i, y, 3, 0.03);
-// 背：嘴後面隆起的半個殼（只放外殼）
-{
-  const inside = (i, y, j) => (i / 4.3) ** 2 + ((y + 0.5) / 7.4) ** 2 + ((j - 3) / 3.8) ** 2 <= 1;
-  for (let i = -5; i <= 5; i++) for (let y = 0; y <= 8; y++) for (let j = 4; j <= 7; j++) {
-    if (!inside(i, y, j)) continue;
-    if ([[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, 0, 1]].some(([a, b, c]) => !inside(i + a, y + b, j + c))) addV(i, y, j, 0.85);
-  }
+const outward = (x, y) => y > LEG ? [x, y - LEG] : [Math.sign(x), 0];
+// 嘴的正面：三圈厚拱
+for (let j = 0; j <= 2; j++) for (const [r, inner] of [[3.4, 1], [4.4, 0], [5.4, 0]]) alongPath(archPts(r), j, j === 0 ? 1 : inner ? 0.4 : 0.92, outward);
+// 隧道：兩圈往後延伸，後面是開的（船從這裡出去）；裡面那圈越往裡越暗
+for (let j = 3; j <= 9; j++) {
+  alongPath(archPts(3.4), j, 0.32, outward);
+  alongPath(archPts(4.4), j, 0.9, outward);
+  if (j <= 8) alongPath(archPts(5.4, Math.PI * 0.2, Math.PI * 0.8, false), j, 0.88, outward);   // 背上隆起
 }
-// 觸手：從嘴的肩膀拱起、高過嘴，再插回海裡（二次貝茲曲線，截面兩圈×兩排，沿曲線排）
+// 觸手：從嘴的肩膀拱起、比嘴高很多，再插回海裡（二次貝茲曲線，截面兩圈×兩排，沿曲線排）
 for (const s of [-1, 1]) {
-  const p0 = [s * 3.4, 5.2], p1 = [s * 5.6, 13.2], p2 = [s * 9.6, -0.5];
+  const p0 = [s * 3.6, 8.6], p1 = [s * 8.2, 23.5], p2 = [s * 16, -0.8];
   for (const d of [-0.5, 0.5]) {
     const pts = [];
-    for (let t = 0; t <= 1.0001; t += 0.01) {
+    for (let t = 0; t <= 1.0001; t += 0.005) {
       const u = 1 - t, x = u * u * p0[0] + 2 * u * t * p1[0] + t * t * p2[0], y = u * u * p0[1] + 2 * u * t * p1[1] + t * t * p2[1];
       const tx = 2 * u * (p1[0] - p0[0]) + 2 * t * (p2[0] - p1[0]), ty = 2 * u * (p1[1] - p0[1]) + 2 * t * (p2[1] - p1[1]), l = Math.hypot(tx, ty);
-      let nx = -ty / l, ny = tx / l; if (nx * s < 0 && ny < 0.3 || ny < -0.3) { nx = -nx; ny = -ny; }   // 法線朝拱的外側
+      let nx = -ty / l, ny = tx / l; if (nx * s < 0 && ny < 0.3 || ny < -0.3) { nx = -nx; ny = -ny; }
       pts.push([x + nx * d, y + ny * d]);
     }
-    for (const j of [1, 2]) alongPath(pts.filter(p => p[1] > -0.3), j, 1, (x, y, tx, ty) => { let nx = -ty, ny = tx; if (ny < 0 || (Math.abs(ny) < 0.2 && nx * s < 0)) { nx = -nx; ny = -ny; } return [nx, ny]; });
+    for (const j of [2, 3]) alongPath(pts.filter(p => p[1] > -0.3), j, 1, (x, y, tx, ty) => { let nx = -ty, ny = tx; if (ny < 0 || (Math.abs(ny) < 0.2 && nx * s < 0)) { nx = -nx; ny = -ny; } return [nx, ny]; });
   }
-  // 觸手腳邊、嘴的肩膀：幾塊踏階（之後長苔）
-  for (const [i, y, j] of [[9, 0, 0], [9, 0, 3], [10, 0, 1], [10, 0, 2], [11, 0, 1], [8, 0, 3], [4, 0, 0], [5, 0, 0], [4, 1, 0], [5, 0, 1], [6, 0, 0]]) addV(s * i, y, j, 1);
+  // 觸手腳邊、嘴的肩膀：踏階
+  for (const [i, y, j] of [[15, 0, 1], [15, 0, 4], [16, 0, 1], [17, 0, 2], [17, 0, 3], [14, 0, 4], [6, 0, 0], [7, 0, 0], [6, 1, 0], [6, 0, 1], [7, 0, 1], [8, 0, 0]]) addV(s * i, y, j, 1);
 }
-// 永遠缺的那一塊：嘴外圈最前排、左上 135° 那塊（吞噬者的「眼」）
-{
-  let k = -1, best = 1e9;
-  B.forEach((p, n) => { if (p[2] !== 0) return; const d = Math.hypot(p[0] + 3.2 * Math.SQRT1_2, p[1] - LEG - 3.2 * Math.SQRT1_2); if (d < best) { best = d; k = n; } });
-  B.push(B.splice(k, 1)[0]);
-}
-const toB = (p) => new THREE.Vector3(BX + p[0] * S, p[1] * S + 0.02, BZ + (2 - p[2]) * S);
-// 嘴的前排拱（喉嚨黑幕只在這圈蓋好時出現）
-const FRONT = B.map((p, n) => n).filter(n => B[n][2] === 0 && Math.abs(B[n][0]) < 3.8 && Math.hypot(B[n][0], Math.max(0, B[n][1] - LEG)) < 3.8);
-const throat = (() => {
-  const r = 1.72, sh = new THREE.Shape();
-  sh.moveTo(-r, 0); sh.lineTo(-r, LEG);
-  sh.absarc(0, LEG, r, Math.PI, 0, true); sh.lineTo(r, 0); sh.lineTo(-r, 0);
-  const g = new THREE.ShapeGeometry(sh, 24); g.scale(S, S, S);
-  const m = new THREE.ShaderMaterial({ uniforms: { op: { value: 0 }, r: { value: r * S }, leg: { value: LEG * S } }, transparent: true, depthWrite: false,
-    vertexShader: 'varying vec2 vp;void main(){vp=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    // 邊上帶一點點積木的暗灰，往中間掉到全黑
-    fragmentShader: 'uniform float op,r,leg;varying vec2 vp;void main(){float d=vp.y>leg?length(vp-vec2(0.,leg))/r:abs(vp.x)/r;float k=smoothstep(.55,1.,d);gl_FragColor=vec4(vec3(.05,.06,.08)*k,op);}' });
-  const o = new THREE.Mesh(g, m); o.position.set(BX, 0.02, BZ + 1.45 * S); scene.add(o); return o;
-})();
-// A：半沉在海裡的礁石堆 —— 由下往上、由內往外填成一個錐，底下兩層在水面下
+const toB = (p) => new THREE.Vector3(BX + p[0] * S, p[1] * S + 0.02, BZ - p[2] * S);
+// A：海底兩層積木，以嘴前為中心鋪成一片圓
 const A = [];
 {
   const cand = [];
-  for (let i = -8; i <= 8; i++) for (let j = -7; j <= 7; j++) for (let y = 0; y < 16; y++) {
+  for (let i = -16; i <= 16; i++) for (let j = -16; j <= 16; j++) for (let l = 0; l < 3; l++) {
     const n = Math.sin(i * 12.9898 + j * 78.233) * 43758.5453, noise = n - Math.floor(n);
-    cand.push([i, y, j, y + Math.hypot(i, j * 1.15) * 0.85 + noise * 1.6]);
+    cand.push([i, l, j, l * 100 + Math.hypot(i, j * 1.2) + noise * 1.5]);
   }
   cand.sort((a, b) => a[3] - b[3]);
-  for (let k = 0; k < B.length - 1; k++) A.push(cand[k]);
+  for (let k = 0; k < B.length; k++) A.push(cand[k]);
 }
-const A_BASE = -0.75;
-const toA = (p) => new THREE.Vector3(AX + p[0] * S, (p[1] + 0.5) * S + A_BASE, AZ + p[2] * S);
+const toA = (p) => new THREE.Vector3(BX + p[0] * S, -1.7 - p[1] * S, BZ + 2.5 + p[2] * S);
 const SLOTS = { A: A.map(toA), B: B.map(toB) };
 const SHADE = { A: A.map(() => 1), B: B.map(p => p[3]) };
 const ZA = new THREE.Vector3(0, 0, 1);
 const SLOTQ = { A: A.map(() => new THREE.Quaternion()), B: B.map(p => new THREE.Quaternion().setFromAxisAngle(ZA, p[4])) };
 const N = SLOTS.A.length;
-const A_TOP = Math.max(...SLOTS.A.map(p => p.y)) + S * 0.9;   // 礁石最高點（夜裡要整堆沉下去）
-const KEY = SLOTS.B.length - 1, keyPos = SLOTS.B[KEY];
 // 蓋的順序：低的先，同層沿著繞圈掃；拆的順序反過來
 function buildOrder(side) {
-  const c = side === 'A' ? new THREE.Vector3(AX, 0, AZ) : new THREE.Vector3(BX, 0, BZ);
+  const c = side === 'A' ? new THREE.Vector3(BX, 0, BZ + 2.5) : new THREE.Vector3(BX, 0, BZ);
   return SLOTS[side].map((p, s) => [s, Math.round(p.y / S) * 10 + (Math.atan2(p.z - c.z, p.x - c.x) + Math.PI) / (2 * Math.PI)]).sort((a, b) => a[1] - b[1]).map(x => x[0]);
 }
-const ORDER = { A: buildOrder('A'), B: buildOrder('B').filter(s => s !== KEY) };
+const ORDER = { A: buildOrder('A'), B: buildOrder('B') };
 
 // ---------- 積木 ----------
 const BRICK_GEO = brickGeo(S);
@@ -284,7 +260,7 @@ const bricks = new THREE.InstancedMesh(BRICK_GEO, brickMat, N);
 bricks.castShadow = bricks.receiveShadow = true; bricks.frustumCulled = false;
 bricks.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(bricks);
 // 灰白為主，偏暖偏冷一點；約一成是苔綠
-const baseC = [], tmpC = new THREE.Color(), warm = new THREE.Color(1.6, 1.0, 0.55);
+const baseC = [], tmpC = new THREE.Color(), warm = new THREE.Color(1.6, 1.0, 0.55), seaTint = new THREE.Color(0x0f4ea8);
 for (let i = 0; i < N; i++) {
   const h = Math.sin(i * 91.7) * 43758.5, r = h - Math.floor(h);
   const h2 = Math.sin(i * 37.3 + 4) * 9137.1, r2 = h2 - Math.floor(h2);
@@ -295,7 +271,6 @@ const brick = [];
 const occ = { A: SLOTS.A.map((_, i) => i), B: SLOTS.B.map(() => -1) };   // 位置 → 磚
 for (let i = 0; i < N; i++) brick.push({ side: 'A', slot: i, pos: SLOTS.A[i].clone(), fly: null, landed: -9 });
 
-function BRICK_GEO_GHOST() { return brickGeo(S * 1.02); }
 // 線框（藍圖用）
 const edgeGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(S, S, S));
 const wires = [];
@@ -308,7 +283,7 @@ function takeWire() {
 function blueprint(side) {
   const pos = [], hy = [];
   const e = edgeGeo.attributes.position;
-  SLOTS[side].forEach((p, s) => { if (side === 'B' && s === KEY) return; for (let i = 0; i < e.count; i++) { pos.push(e.getX(i) + p.x, e.getY(i) + p.y, e.getZ(i) + p.z); hy.push(p.y); } });
+  SLOTS[side].forEach((p, s) => { for (let i = 0; i < e.count; i++) { pos.push(e.getX(i) + p.x, e.getY(i) + p.y, e.getZ(i) + p.z); hy.push(p.y); } });
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('hy', new THREE.Float32BufferAttribute(hy, 1));
   const m = new THREE.ShaderMaterial({
@@ -318,26 +293,18 @@ function blueprint(side) {
   });
   const l = new THREE.LineSegments(g, m); l.frustumCulled = false; scene.add(l); return l;
 }
-const BP = blueprint('B'), BPA = blueprint('A');
-// 缺的那塊：青色線框＋半透明光盒
-const ghost = new THREE.LineSegments(edgeGeo, new THREE.LineBasicMaterial({ color: 0x4ff2ff, transparent: true, depthWrite: false, fog: false }));
-const ghostFill = new THREE.Mesh(BRICK_GEO_GHOST(), new THREE.MeshBasicMaterial({ color: 0x30d8f0, transparent: true, depthWrite: false, fog: false }));
-ghost.add(ghostFill); ghost.position.copy(keyPos); ghost.quaternion.copy(SLOTQ.B[KEY]); ghost.scale.setScalar(1.05); ghost.visible = false; scene.add(ghost);
+const BP = blueprint('B');
 const haloTex = canvasTex(64, 64, (g) => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.25, 'rgba(160,250,255,.55)'); r.addColorStop(1, 'rgba(80,240,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); });
-const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex, color: 0x7ff6ff, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, fog: false }));
-halo.scale.setScalar(0.7); halo.position.copy(keyPos); scene.add(halo);
-const keyLight = new THREE.PointLight(0x5ff0ff, 0, 4, 2); keyLight.position.copy(keyPos); scene.add(keyLight);
-
-// ---------- 不會動的積木：遠方小島＋腳邊散磚（夜裡跟著沉）----------
-let DECO = null;
+// ---------- 不會動的積木：遠方小島＋觸手腳邊散磚 ----------
 {
   const P = [];
-  for (let i = -3; i <= 3; i++) for (let j = -2; j <= 2; j++) for (let y = 0; y < 3; y++) if (Math.hypot(i, j * 1.3) + y * 1.4 < 3.4 + Math.sin(i * 3 + j) * 0.6) P.push([-15 + i * S, (y + 0.5) * S - 0.25, -22 + j * S]);
-  for (let k = 0; k < 12; k++) { const sd = k % 2 ? 1 : -1, x = BX + sd * (6.4 + rnd() * 1.6), z = BZ - 0.5 + rnd() * 2.2; P.push([x, S * 0.5 - 0.22 + (rnd() < 0.3 ? S : 0), z]); }   // 只在觸手腳邊
+  for (let i = -4; i <= 4; i++) for (let j = -3; j <= 3; j++) for (let y = 0; y < 4; y++) if (Math.hypot(i, j * 1.3) + y * 1.3 < 4.4 + Math.sin(i * 3 + j) * 0.7) P.push([-26 + i * S, (y + 0.5) * S - 0.3, -42 + j * S]);
+  for (let k = 0; k < 14; k++) { const sd = k % 2 ? 1 : -1, x = BX + sd * (8.3 + rnd() * 2.2), z = BZ - 3.2 + rnd() * 3.4; P.push([x, S * 0.5 - 0.22 + (rnd() < 0.3 ? S : 0), z]); }
   const deco = new THREE.InstancedMesh(BRICK_GEO, brickMat, P.length); deco.castShadow = deco.receiveShadow = true;
   P.forEach((p, n) => { M4tmp.compose(new THREE.Vector3(...p), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rnd() * 0.4, 0)), new THREE.Vector3(1, 1, 1)); deco.setMatrixAt(n, M4tmp); deco.setColorAt(n, rnd() < 0.3 ? new THREE.Color().setHSL(0.21, 0.6, 0.38) : new THREE.Color().setHSL(0.08, 0.06, 0.68)); });
-  scene.add(deco); DECO = deco;
+  scene.add(deco);
 }
+
 
 // ---------- 小漁船 ----------
 const boat = new THREE.Group();
@@ -360,7 +327,7 @@ const boat = new THREE.Group();
   const lampM = new THREE.MeshStandardMaterial({ color: 0xffb060, emissive: 0xff7a20, emissiveIntensity: 0 });
   boat.userData.lamp = add(new THREE.BoxGeometry(0.08, 0.09, 0.08), lampM, 0.1, 0.68, 0);
 }
-boat.scale.setScalar(1.5);
+boat.scale.setScalar(1.7);
 scene.add(boat);
 const boatLight = new THREE.PointLight(0xff8a30, 0, 6, 2); scene.add(boatLight);
 // 船燈映在水上的一攤暖光
@@ -374,7 +341,9 @@ const wake = new THREE.InstancedMesh(BRICK_GEO, new THREE.MeshStandardMaterial({
 wake.castShadow = false; wake.receiveShadow = true; wake.frustumCulled = false; scene.add(wake);
 const WAX = new THREE.Vector3(1, 1, 1).normalize();
 const wakeSeed = [...Array(WAKE)].map(() => [rnd(), rnd(), rnd()]);
-const BOAT = { prog: 0, x: 0, z: 0, yaw: 0 };
+const BOAT = { prog: 0, x: 0, z: 0, yaw: 0, trip: -1, idle: 0, trips: 0 };
+const TRIP = new THREE.CatmullRomCurve3([[-2.8, 10.5], [-0.8, 6.5], [0, 2.4], [0, -2], [0, -7.2], [2.4, -11], [9, -12.5], [16, -6.5], [15, 3.5], [8, 10.5], [1.5, 12.5]].map(([x, z]) => new THREE.Vector3(x, 0, z)), true, 'centripetal');
+const TRIP_DUR = 26;
 
 // 落水／出水的水花：白色小點，往上噴再落下
 const DUST = 320, dustPos = new Float32Array(DUST * 3), dustV = [], dustLife = new Float32Array(DUST), dustA = new Float32Array(DUST);
@@ -397,7 +366,7 @@ function puff(p, n = 5, up = 0.6) {
 }
 
 // ---------- 搬運 ----------
-const S_ = { t: 0, side: 'A', want: 'A', acc: 0, hold: 0, think: 0, bp: 0, reveal: -1, keyGlow: 0, zoom: 0, waitT: 0, evNext: 8, wave: -99, miss: -99, loose: null, amp: 1 };
+const S_ = { t: 0, side: 'A', want: 'A', acc: 0, hold: 0, think: 0, bp: 0, reveal: -1, zoom: 0, waitT: 0, evNext: 8, miss: -99, amp: 1 };
 function count(side) { return occ[side].reduce((n, b) => n + (b >= 0 ? 1 : 0), 0); }
 function settledOn(side) { return ORDER[side].filter(s => occ[side][s] >= 0 && !brick[occ[side][s]].fly && !brick[occ[side][s]].ev); }
 function launch(from, to) {
@@ -406,7 +375,6 @@ function launch(from, to) {
   const fs = src[src.length - 1], bi = occ[from][fs];
   occ[from][fs] = -1; occ[to][dst] = bi;
   const b = brick[bi], p0 = b.pos.clone(), p1 = SLOTS[to][dst].clone();
-  if (from === 'A') p0.y -= SINK; if (to === 'A') p1.y -= SINK;
   const dist = p0.distanceTo(p1);
   b.side = to; b.slot = dst;
   b.fly = { p0, p1, t0: S_.t + 0.22, dur: 0.85 + dist * 0.035, arc: 1.6 + dist * 0.2, w: takeWire(), axis: new THREE.Vector3(Math.sin(bi), 1, Math.cos(bi * 1.7)).normalize(), out: p0.y > 0.2, inn: p1.y > 0.2 };
@@ -414,26 +382,26 @@ function launch(from, to) {
   return true;
 }
 // ---------- 待命事件卡：鬆磚落水／礁石人浪／海上閃過吞噬者的影子 ----------
-const EVENTS = ['loose', 'wave', 'miss'];
+const EVENTS = ['loose', 'miss'];
 function event(name) {
   name = name || EVENTS[Math.floor(Math.random() * EVENTS.length)];
-  if (name === 'wave') S_.wave = S_.t;
-  else if (name === 'miss') S_.miss = S_.t;
+  if (name === 'miss') S_.miss = S_.t;
   else if (name === 'loose') {
     const src = settledOn('A'); if (!src.length) return;
     const bi = occ.A[src[src.length - 1 - Math.floor(Math.random() * 6)] ?? src[src.length - 1]], b = brick[bi];
-    const out = new THREE.Vector3(b.pos.x - AX, 0, b.pos.z - AZ).normalize();
-    b.ev = { t0: S_.t, from: b.pos.clone(), ground: new THREE.Vector3(b.pos.x + out.x * 1.6, S * 0.25, b.pos.z + out.z * 1.6), out, spin: Math.random() * 6, puffed: false };
+    const out = new THREE.Vector3(Math.random() - 0.5, 0, Math.random() - 0.5).normalize();
+    b.ev = { t0: S_.t, from: b.pos.clone(), ground: new THREE.Vector3(b.pos.x + out.x * 1.2, S * 0.25, b.pos.z + out.z * 1.2), out, spin: Math.random() * 6, puffed: false };
   }
   return name;
 }
 const EVQ = new THREE.Quaternion(), EVA = new THREE.Vector3();
 function looseBrick(b) {
   const e = b.ev, k = S_.t - e.t0;
-  if (k < 0.45) { V.copy(e.from); EVA.set(e.out.z, 0, -e.out.x); Q.setFromAxisAngle(EVA, Math.sin(k * 40) * 0.08); return V; }
+  if (k < 0.2) { V.copy(e.from); return V; }
   if (k < 1.15) {
-    const u = (k - 0.45) / 0.7;
-    V.lerpVectors(e.from, e.ground, u); V.y = e.from.y + (e.ground.y - e.from.y) * u * u + Math.sin(u * Math.PI) * 0.3;
+    const u = (k - 0.2) / 0.95;
+    V.lerpVectors(e.from, e.ground, u); V.y = e.from.y + (e.ground.y - e.from.y) * u + Math.sin(u * Math.PI) * 2.2;
+    if (!e.out1 && V.y > 0) { e.out1 = true; puff(SPL.set(V.x, 0.05, V.z), 12, 1); }
     EVA.set(e.out.z, 0, -e.out.x); Q.setFromAxisAngle(EVA, u * 2.4); return V;
   }
   if (!e.puffed) { e.puffed = true; puff(e.ground, 14, 0.9); }
@@ -446,7 +414,6 @@ function looseBrick(b) {
   b.fly.w.position.copy(e.from); b.fly.w.material.opacity = 0;
   return e.ground;
 }
-let SINK = 0;   // 夜裡礁石往下沉多少（公尺）
 const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), ONE = new THREE.Vector3(1, 1, 1), V = new THREE.Vector3(), Qj = new THREE.Quaternion(), Ej = new THREE.Euler(), SPL = new THREE.Vector3();
 const top = { A: 0, B: 0 };
 function updateBricks() {
@@ -471,11 +438,6 @@ function updateBricks() {
         p = b.pos;
         f.w.visible = false; b.fly = null;
       }
-    } else if (b.side === 'A' && b.pos.y > top.A - S * 0.6 && S_.t - S_.wave < 3) {
-      // 人浪：礁石頂那圈依序跳起來，繞一圈
-      const ang = (Math.atan2(b.pos.z - AZ, b.pos.x - AX) + Math.PI) / (2 * Math.PI);
-      const d = (S_.t - S_.wave) / 2.4 - ang;
-      if (d > 0 && d < 0.12) { V.copy(b.pos); V.y += Math.sin(d / 0.12 * Math.PI) * 0.32; p = V; }
     } else if (S_.think > 0.01 && b.side === S_.side && b.pos.y > top[b.side] - S * 1.1) {
       // 思考：最上面那圈輪流被抬起來掂一掂
       V.copy(b.pos); V.y += S_.think * Math.max(0, Math.sin(S_.t * 3.1 + i * 2.39)) ** 6 * 0.35; p = V;
@@ -483,11 +445,12 @@ function updateBricks() {
     if (!f && !b.ev) {   // 落定的積木只微歪一點點（積木是卡上去的，比石頭整齊）
       Qj.setFromEuler(Ej.set(Math.sin(i * 3.7) * 0.012, Math.sin(i * 1.9 + b.slot) * 0.02, Math.sin(i * 5.3) * 0.012)); Q.copy(SLOTQ[b.side][b.slot]).multiply(Qj);
     }
-    if (!f && !b.ev && b.side === 'A' && SINK > 0) { if (p !== V) p = V.copy(p); V.y -= SINK; }
     M4.compose(p, Q, ONE); bricks.setMatrixAt(i, M4);
     const glow = Math.max(0, 1 - (S_.t - b.landed) / 0.6);
     const shade = !f && !b.ev ? SHADE[b.side][b.slot] : 1;
-    bricks.setColorAt(i, tmpC.copy(baseC[i]).multiplyScalar(shade).lerp(warm, glow * 0.45));
+    // 在水面下的積木帶海的藍（看起來是海的一部分），出水才變回灰白
+    const under = 1 - THREE.MathUtils.smoothstep(p.y, -0.7, 0.25);
+    bricks.setColorAt(i, tmpC.copy(baseC[i]).multiplyScalar(shade).lerp(seaTint, under * 0.9).lerp(warm, glow * 0.45));
   }
   bricks.instanceMatrix.needsUpdate = true; bricks.instanceColor.needsUpdate = true;
 }
@@ -498,9 +461,9 @@ const STATES = {
   absent:   { label: '不在', rate: 10, goal: 'A' },
   clear:    { label: '待命', rate: 10, goal: 'A' },
   overcast: { label: '思考', rate: 10, goal: 'A', think: 1, bp: 1 },
-  storm:    { label: '執行', rate: 9, goal: 'loop', amp: 1.6 },
-  clearing: { label: '收尾', rate: 6, goal: 'A' },
-  waiting:  { label: '等你', rate: 28, goal: 'B', key: 1 },
+  storm:    { label: '執行', rate: 16, goal: 'loop', amp: 1.5 },
+  clearing: { label: '收尾', rate: 10, goal: 'A' },
+  waiting:  { label: '等你', rate: 45, goal: 'B' },
 };
 const CONFIG = { polling: !q.has('state'), clockHours: q.has('day') ? 10.5 : q.has('night') ? 22 : q.has('hour') ? +q.get('hour') : null };
 let cur = null;
@@ -525,10 +488,12 @@ function step(dt) {
   const st = STATES[cur];
   const flying = brick.some(b => b.fly);
   if (st.goal === 'loop') {
-    // 執行中：長好（差一塊）就停一下讓空位閃，再整隻崩回礁石；礁石堆回來也停一下
+    // 執行中：蓋好 → 等小船被吃進去、從背後繞出來 → 崩回海底 → 再蓋
     if (count(S_.want) === N && !flying) {
       S_.hold += dt;
-      if (S_.hold > (S_.want === 'B' ? 4.0 : 1.2)) { S_.want = S_.want === 'B' ? 'A' : 'B'; S_.hold = 0; }
+      const done = S_.want === 'B' ? (S_.hold > 3 && BOAT.trip < 0 && BOAT.trips > S_.tripsAtFull) : S_.hold > 1.5;
+      if (S_.want === 'B' && S_.hold === dt) S_.tripsAtFull = BOAT.trips;
+      if (done) { S_.want = S_.want === 'B' ? 'A' : 'B'; S_.hold = 0; }
     }
   } else S_.want = st.goal;
   const from = S_.want === 'A' ? 'B' : 'A';
@@ -547,26 +512,13 @@ function step(dt) {
   else if (cur !== 'clear') S_.evNext = Math.max(S_.evNext, 8);
   BP.material.uniforms.alpha.value = S_.bp;
   BP.material.uniforms.reveal.value = S_.reveal;
-  const mk = S_.t - S_.miss;   // 海上閃過吞噬者的影子：只亮最底一層
+  const mk = S_.t - S_.miss;   // 海上閃過吞噬者的輪廓：只亮最底一層
   if (mk < 2.2 && S_.bp < 0.05) { BP.material.uniforms.reveal.value = 0.8; BP.material.uniforms.alpha.value = mk < 0.6 ? mk / 0.6 : 1 - (mk - 0.6) / 1.6; }
   S_.waitT = cur === 'waiting' ? S_.waitT + dt : 0;
-  BPA.material.uniforms.alpha.value += ((S_.waitT > 45 && count('A') === 0 ? 0.7 : 0) - BPA.material.uniforms.alpha.value) * k * 0.5;
-  BPA.material.uniforms.reveal.value = 0.8 + A_BASE + S * 2; BPA.material.uniforms.time.value = S_.t;
   BP.material.uniforms.time.value = S_.t;
-  // 缺的那塊：吞噬者長滿（只差一塊）時閃
   const bFull = count('B') === N && !flying;
-  const keyOn = bFull && (st.key || st.goal === 'loop') ? 1 : 0;
-  S_.keyGlow += (keyOn - S_.keyGlow) * (1 - Math.exp(-dt * 6));
-  const pulse = 0.5 + 0.5 * Math.sin(S_.t * 4.2);
-  ghost.visible = S_.keyGlow > 0.02;
-  ghost.material.opacity = S_.keyGlow * (0.4 + 0.6 * pulse);
-  ghostFill.material.opacity = S_.keyGlow * (0.35 + 0.3 * pulse);
-  ghost.position.y = keyPos.y + Math.sin(S_.t * 2) * 0.04;
-  keyLight.intensity = S_.keyGlow * (0.4 + 0.8 * pulse) * 0.6;
-  halo.material.opacity = S_.keyGlow * (0.08 + 0.12 * pulse); halo.position.y = ghost.position.y; halo.visible = ghost.visible;
 
   updateBricks();
-  { let k = 0; for (const n of FRONT) { const bi = occ.B[n]; if (bi >= 0 && !brick[bi].fly) k++; } throat.material.uniforms.op.value = THREE.MathUtils.clamp((k / FRONT.length - 0.75) / 0.25, 0, 1); }
   for (let i = 0; i < DUST; i++) {
     if (dustLife[i] <= 0) { dustA[i] = 0; continue; }
     dustLife[i] -= dt * 1.4; dustV[i].x *= 1 - dt * 1.5; dustV[i].z *= 1 - dt * 1.5; dustV[i].y -= dt * 3.2;
@@ -577,13 +529,26 @@ function step(dt) {
   dustGeo.attributes.position.needsUpdate = true; dustGeo.attributes.a.needsUpdate = true;
 
   seaU.uTime.value = S_.t;
-  // 小船：吞噬者越完整，越被吸向那張嘴
+  // 小船：平常在前景漂；吞噬者蓋好（執行中、等你）就被吸進嘴裡、穿過隧道、從背後繞回前景
   BOAT.prog += (count('B') / N - BOAT.prog) * (1 - Math.exp(-dt * 0.6));
-  const pr = BOAT.prog * BOAT.prog * (3 - 2 * BOAT.prog);
-  BOAT.x = THREE.MathUtils.lerp(-1.4, 1.0, pr) + Math.sin(S_.t * 0.21) * 0.25;
-  BOAT.z = THREE.MathUtils.lerp(6.2, 4.6, pr) + Math.sin(S_.t * 0.17 + 1) * 0.2;
-  const toMouth = Math.atan2(-(BZ + S * 2 - BOAT.z), BX - BOAT.x);
-  BOAT.yaw += (THREE.MathUtils.lerp(0.25, toMouth, 0.4 + 0.6 * pr) - BOAT.yaw) * (1 - Math.exp(-dt));
+  if (BOAT.trip < 0) {
+    BOAT.idle += dt;
+    if (bFull && (st.goal === 'loop' || cur === 'waiting') && BOAT.idle > 2.5) { BOAT.trip = 0; BOAT.idle = 0; }
+  }
+  let yawT;
+  if (BOAT.trip >= 0) {
+    BOAT.trip += dt / TRIP_DUR;
+    const u = Math.min(BOAT.trip, 1), pt = TRIP.getPointAt(u), tg = TRIP.getTangentAt(u);
+    BOAT.x = pt.x; BOAT.z = pt.z; yawT = Math.atan2(-tg.z, tg.x);
+    if (BOAT.trip >= 1) { BOAT.trip = -1; BOAT.trips++; }
+  } else {
+    const p0 = TRIP.getPointAt(0), tg = TRIP.getTangentAt(0);
+    BOAT.x += (p0.x + Math.sin(S_.t * 0.21) * 0.3 - BOAT.x) * (1 - Math.exp(-dt * 0.8));
+    BOAT.z += (p0.z + Math.sin(S_.t * 0.17 + 1) * 0.25 - BOAT.z) * (1 - Math.exp(-dt * 0.8));
+    yawT = Math.atan2(-tg.z, tg.x) + Math.sin(S_.t * 0.3) * 0.15;
+  }
+  let dy = yawT - BOAT.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+  BOAT.yaw += dy * (1 - Math.exp(-dt * 3));
   const by = tw(BOAT.x, BOAT.z, S_.t);
   boat.position.set(BOAT.x, by - 0.04, BOAT.z);
   BE.set(Math.sin(S_.t * 1.7) * 0.05 * S_.amp, BOAT.yaw, Math.sin(S_.t * 1.3 + 0.7) * 0.04 * S_.amp, 'YXZ'); boat.quaternion.setFromEuler(BE);
@@ -597,18 +562,24 @@ function step(dt) {
   }
   wake.instanceMatrix.needsUpdate = true;
   const lp = boat.userData.lamp.getWorldPosition(SPL); boatLight.position.copy(lp).y += 0.1; boatHalo.position.copy(lp); lampPool.visible = false; waterU.lampP.value.set(lp.x, 0, lp.z + 0.35);
-  lampPool.material.map = lampPool.material.map || haloTex;
 
   skyUpdate();
-  // 鏡頭慢慢晃；吞噬者差一塊時推近空位，久等時再拉回來
-  const zt = keyOn ? (S_.waitT > 45 ? 0.25 : 1) : 0;
-  S_.zoom += (zt - S_.zoom) * (1 - Math.exp(-dt * 2.2));
+  // 鏡頭：貼著海面仰看（吞噬者比天高）；等你時慢慢推向嘴
+  const zt = cur === 'waiting' && bFull ? 1 : 0;
+  S_.zoom += (zt - S_.zoom) * (1 - Math.exp(-dt * 0.35));
   const z = S_.zoom * S_.zoom * (3 - 2 * S_.zoom);
-  CB.set(1.6 + Math.sin(S_.t * 0.05) * 0.5, 5.6 + Math.sin(S_.t * 0.07) * 0.15, 22 + Math.cos(S_.t * 0.04) * 0.3);   // 低機位：看得到地平線和天空
-  LB.set(0.8, 2.4, -2);
-  CP.copy(keyPos).add(CB.clone().sub(keyPos).multiplyScalar(0.86));
-  cam.position.lerpVectors(CB, CP, z);
-  cam.lookAt(V.lerpVectors(LB, keyPos, z * 0.85));
+  CB.set(-1.4 + Math.sin(S_.t * 0.05) * 0.6, 1.7 + Math.sin(S_.t * 0.07) * 0.1, 21 + Math.cos(S_.t * 0.04) * 0.4);
+  LB.set(0.3, 5.2, -2);
+  CP.set(-0.8 + Math.sin(S_.t * 0.05) * 0.3, 1.4, 14);
+  cam.position.lerpVectors(CB, CP, z * 0.85);
+  cam.lookAt(V.lerpVectors(LB, CB.set(0, 3.6, -2), z * 0.85));
+  // 太陽、月亮在畫面上的位置（給後製畫圓盤）
+  for (const [dir, uv] of [[SUNVIS, postMat.uniforms.sunUV.value], [MOONVIS, postMat.uniforms.moonUV.value]]) {
+    V.copy(dir).multiplyScalar(150).add(cam.position).project(cam);
+    if (V.z < 1) uv.set(V.x * 0.5 + 0.5, V.y * 0.5 + 0.5); else uv.set(-9, -9);
+  }
+  sky.position.copy(cam.position);
+  skyU.time.value = S_.t;
 }
 
 // ---------- 天色（跟真實時間或 ?day / ?night / ?hour=） ----------
@@ -630,30 +601,33 @@ function keyAt(h) {
   const col = (j) => new THREE.Color(a[j]).lerp(new THREE.Color(b[j]), t);
   return { top: col(1), hor: col(2), sun: col(3), si: a[4] + (b[4] - a[4]) * t, hi: a[5] + (b[5] - a[5]) * t, water: col(6) };
 }
-// 背景：天空漸層＋幾條被夕陽勾邊的雲
-const HZ = 0.26;   // 地平線在畫面由上往下的位置（機位決定）
-const bgCanvas = document.createElement('canvas'); bgCanvas.width = 512; bgCanvas.height = 256;
-const bgTex = new THREE.CanvasTexture(bgCanvas); bgTex.colorSpace = THREE.SRGBColorSpace; scene.background = bgTex;
-function paintSky(K, gold, night, sunX) {
-  const g = bgCanvas.getContext('2d'), W = 512, H = 256, hex = (c) => '#' + c.getHexString();
-  const gr = g.createLinearGradient(0, 0, 0, H);
-  gr.addColorStop(0, hex(K.top)); gr.addColorStop(HZ * 0.6, hex(K.top.clone().lerp(K.hor, 0.45))); gr.addColorStop(HZ, hex(K.hor)); gr.addColorStop(1, hex(K.hor));
-  g.fillStyle = gr; g.fillRect(0, 0, W, H);
-  let s = 11; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < 46; i++) {
-    const y = H * HZ * (0.06 + r() ** 1.3 * 0.86), x = r() * W, w = 40 + r() * 140, h = 4 + r() * 12;
-    const fy = y / (H * HZ);   // 越低越接近地平線色
-    const base = K.top.clone().lerp(K.hor, fy * 0.45).multiplyScalar(0.62 - night * 0.2);
-    const near = Math.max(0, 1 - Math.abs(x - sunX * W) / (W * 0.45));
-    const lit = base.clone().lerp(K.sun, (0.25 + 0.6 * near) * gold * (1 - night));
-    g.globalAlpha = (0.25 + r() * 0.35) * (1 - night * 0.75);
-    const cg = g.createLinearGradient(0, y - h, 0, y + h);
-    cg.addColorStop(0, hex(base)); cg.addColorStop(1, hex(lit));
-    g.fillStyle = cg; g.beginPath(); g.ellipse(x, y, w, h, 0, 0, 7); g.fill();
-    g.beginPath(); g.ellipse(x + (r() - 0.5) * w, y - h * 0.4, w * 0.6, h * 0.8, 0, 0, 7); g.fill();
-  }
-  g.globalAlpha = 1; bgTex.needsUpdate = true;
-}
+// 天空球：天頂到地平線的漸層＋被夕陽勾邊的雲；跟著鏡頭走，所以地平線永遠對得上海
+const SUNVIS = new THREE.Vector3(-0.6, 0.12, -0.8).normalize(), MOONVIS = new THREE.Vector3(0.3, 0.42, -0.86).normalize();
+const skyU = { top: { value: new THREE.Color() }, hor: { value: new THREE.Color() }, sunC: { value: new THREE.Color() }, sunD: { value: SUNVIS }, gold: { value: 0 }, night: { value: 0 }, time: { value: 0 } };
+const sky = new THREE.Mesh(new THREE.SphereGeometry(300, 48, 24), new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false, fog: false, uniforms: skyU,
+  vertexShader: 'varying vec3 vd;void main(){vd=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader: `uniform vec3 top,hor,sunC,sunD;uniform float gold,night,time;varying vec3 vd;
+    float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5);}
+    float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
+    float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<5;i++){v+=a*n(p);p=p*2.03+vec2(1.7,9.2);a*=.5;}return v;}
+    void main(){
+      vec3 d=normalize(vd);
+      float y=max(d.y,0.);
+      vec3 c=mix(hor,top,pow(smoothstep(0.,.55,y),.7));
+      // 雲：貼著地平線的長條雲，越近地平線越扁
+      vec2 uv=d.xz/(y+.1)*.9+vec2(time*.006,0.);
+      float cl=smoothstep(.48,.78,fbm(uv*vec2(.55,1.5)))*smoothstep(.0,.06,y)*(1.-smoothstep(.45,.85,y));
+      float toSun=pow(max(dot(normalize(d.xz),normalize(sunD.xz)),0.),3.);
+      vec3 cc=mix(top*.55,hor*.75,.35)+sunC*toSun*gold*.9*(1.-night);
+      c=mix(c,cc,cl*.85*(1.-night*.5));
+      c+=sunC*pow(max(dot(d,sunD),0.),10.)*.35*gold*(1.-night);
+      gl_FragColor=vec4(c,1.);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+}));
+sky.renderOrder = -1; sky.frustumCulled = false; scene.add(sky);
 // 反射用的環境：同一套天色畫在球上，PMREM 給積木和水磚的反光
 const envU = { top: { value: new THREE.Color() }, hor: { value: new THREE.Color() }, sunC: { value: new THREE.Color() }, sunD: { value: new THREE.Vector3() }, sea: { value: new THREE.Color() } };
 const envScene = new THREE.Scene();
@@ -668,7 +642,7 @@ function skyUpdate() {
   const h = hours();
   if (Math.abs(h - lastH) < 0.01) return; lastH = h;
   const K = keyAt(h);
-  scene.fog.color.copy(K.hor).lerp(K.water, 0.25);
+  scene.fog.color.copy(K.hor);
   sun.color.copy(K.sun); sun.intensity = K.si * 1.25; hemi.intensity = K.hi * 0.6;
   hemi.color.copy(K.top).lerp(new THREE.Color(0xdde6f0), 0.7);   // 積木陰面要灰白、不要粉紫
   hemi.groundColor.copy(K.water).multiplyScalar(0.6);
@@ -676,8 +650,6 @@ function skyUpdate() {
   waterU.deep.value.copy(K.water).multiplyScalar(0.45); waterU.edge.value.copy(K.water).lerp(new THREE.Color(0x8ae8ff), 0.45);
   waterU.skyTop.value.copy(K.top); waterU.skyHor.value.copy(K.hor);
   const night = h >= 20.5 || h < 4.5 ? 1 : h > 19.5 ? h - 19.5 : h < 5.5 ? 5.5 - h : 0;
-  SINK = night * A_TOP;
-  if (DECO) DECO.position.y = -night * 1.6;
   // 太陽：早上右後方、午後繞到左後方，低角度逆光；夜裡月光從右上
   const ang = THREE.MathUtils.clamp((h - 6) / 12, 0, 1) * Math.PI;
   seaU.uGlint.value.copy(K.sun).multiplyScalar(night > 0.5 ? 0.6 : 1.6);
@@ -687,26 +659,26 @@ function skyUpdate() {
   floorU.base.value.copy(K.water).multiplyScalar(0.35); floorU.caus.value.copy(K.water).lerp(new THREE.Color(0x9af0ff), 0.5).multiplyScalar(1 - night * 0.7);
   waterU.edge.value.multiplyScalar(1 - night * 0.5);
   // 跟後製畫的太陽／月亮同一個方向
-  seaU.uSunVis.value.set(night > 0.5 ? 0.22 : h < 12 ? 0.41 : -0.41, night > 0.5 ? 0.25 : 0.04, night > 0.5 ? -0.975 : -0.91).normalize();
+  SUNVIS.set((h < 12 ? 1 : -1) * 0.62, 0.05 + 0.5 * Math.max(0, Math.sin(ang)) ** 3, -0.8).normalize();
+  seaU.uSunVis.value.copy(night > 0.5 ? MOONVIS : SUNVIS);
   if (night > 0.5) sun.position.set(13, 14, -8);
   else sun.position.set(14 * Math.sign(Math.cos(ang) || 1), 6 + 10 * Math.max(0.15, Math.sin(ang)), 9);   // 主光從前側打（積木正面有亮暗）
-  rim.position.set(h < 12 ? 16 : -16, 2.5, -22); rim.color.copy(K.sun); rim.intensity = night > 0.5 ? 0 : K.si * 0.9;
+  rim.position.copy(SUNVIS).multiplyScalar(30); rim.color.copy(K.sun); rim.intensity = night > 0.5 ? 0 : K.si * 0.9;
   const lampOn = Math.max(night, h > 17.4 ? THREE.MathUtils.smoothstep(h, 17.4, 18.3) : 0);
   boatLight.intensity = lampOn * 12; boat.userData.lamp.material.emissiveIntensity = lampOn * 4; lampPool.material.opacity = 0; waterU.lampC.value.setRGB(1, 0.42, 0.1).multiplyScalar(lampOn * 0.9);
   boatHalo.material.opacity = lampOn * 0.6;
   const gold = THREE.MathUtils.smoothstep(h, 14.5, 16.5) * (1 - THREE.MathUtils.smoothstep(h, 19.2, 20.2)) + 0.6 * THREE.MathUtils.smoothstep(h, 5.5, 6.5) * (1 - THREE.MathUtils.smoothstep(h, 8.5, 10));
-  const sunX = h < 12 ? 0.94 : 0.06;
   if (Math.abs(h - lastEnvH) > 0.08) {
     lastEnvH = h;
-    paintSky(K, gold, night, sunX);
     envU.top.value.copy(K.top); envU.hor.value.copy(K.hor); envU.sunC.value.copy(K.sun).multiplyScalar(1 - night * 0.6); envU.sea.value.copy(K.water);
-    envU.sunD.value.copy(night > 0.5 ? sun.position : rim.position).normalize();
+    envU.sunD.value.copy(night > 0.5 ? MOONVIS : SUNVIS);
     const rt2 = pmrem.fromScene(envScene, 0, 0.1, 100);
     if (envRT) envRT.dispose(); envRT = rt2; scene.environment = rt2.texture;
   }
   const U = postMat.uniforms;
   U.grade.value = 0.25 + 0.75 * gold; U.cool.value = night * 0.25; U.moonAmt.value = night;
-  U.sunUV.value.set(sunX, 1 - HZ + 0.012); U.sunAmt.value = gold * (1 - night);
+  U.sunAmt.value = gold * (1 - night);
+  skyU.top.value.copy(K.top); skyU.hor.value.copy(K.hor); skyU.sunC.value.copy(K.sun); skyU.gold.value = Math.max(gold, 0.35); skyU.night.value = night;
   U.glowC.value.copy(K.sun).multiplyScalar(0.8 * gold);
   renderer.toneMappingExposure = 1.08 - night * 0.15;
 }
@@ -715,7 +687,7 @@ function skyUpdate() {
 const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
 const postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), postScene = new THREE.Scene();
 const postMat = new THREE.ShaderMaterial({
-  uniforms: { tDiffuse: { value: rt.texture }, res: { value: new THREE.Vector2(1, 1) }, focus: { value: 0.45 }, amount: { value: 1 },
+  uniforms: { tDiffuse: { value: rt.texture }, res: { value: new THREE.Vector2(1, 1) }, focus: { value: 0.55 }, amount: { value: 1 },
     grade: { value: 0 }, cool: { value: 0 }, sunUV: { value: new THREE.Vector2(0.06, 0.725) }, sunAmt: { value: 0 }, glowC: { value: new THREE.Color(0) }, moonUV: { value: new THREE.Vector2(0.72, 0.88) }, moonAmt: { value: 0 } },
   depthTest: false, depthWrite: false,
   vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
@@ -749,7 +721,7 @@ postScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), postMat));
 function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setSize(w, h, false); cam.aspect = w / h;
-  cam.fov = 32 * Math.max(1, (16 / 9) / cam.aspect) ** 0.8;
+  cam.fov = 40 * Math.max(1, (16 / 9) / cam.aspect) ** 0.8;
   cam.updateProjectionMatrix();
   dust.material.uniforms.scale.value = h * renderer.getPixelRatio();
   const pr = renderer.getPixelRatio(); rt.setSize(Math.round(w * pr), Math.round(h * pr)); postMat.uniforms.res.value.set(w * pr, h * pr);
@@ -782,4 +754,4 @@ function loop(now) {
 }
 requestAnimationFrame(loop);
 function jump(state, secs) { applyState(state); for (let i = 0; i < secs * 30; i++) step(1 / 30); draw(); }
-window.theme = { PARAMS: P, STATES, CONFIG, S: S_, AR, N, applyState, requestState, step, draw, jump, renderer, scene, cam, count, event };
+window.theme = { PARAMS: P, STATES, CONFIG, S: S_, AR, N, BOAT, applyState, requestState, step, draw, jump, renderer, scene, cam, count, event };
