@@ -12,11 +12,11 @@ const PARAMS = {
   pitch: -17,          // 鏡頭俯仰（度）：地平線落在畫面下 1/3
   sunScreen: [0.37, 0.355], // 太陽在畫面的位置（左→右、上→下）
   sunDist: 60,
-  sunAng: 3.2,         // 太陽視半徑（度）；質感第 6 輪 5.2→3.2：太大會讀成白盤，小一點加溢光才是刺眼的點
+  sunAng: 1.1,         // 太陽視半徑（度）。真實比例約 0.27°（環 14.5° 的 1/54）；5.2→3.2（第 6 輪）→1.1（第 8 輪：太陽太大會讓整組讀成「就在地球隔壁」）
   ringAng: 14.5,       // 經線環視半徑（度）
   mainAng: 25,         // 主環（赤道環）視半徑（度）
   meridians: 6,
-  spin: 0.012,         // 整組環繞軸自轉（rad/s）
+  spin: 0.0012,        // 整組環繞軸自轉（rad/s）；第 8 輪 0.012→0.0012：巨構要慢，原本 9 分鐘一圈像玩具
   tscale: num('tscale', 1),
 };
 const P = PARAMS;
@@ -220,7 +220,8 @@ const slatMat = new THREE.ShaderMaterial({
       env*=(1.-0.85*cap);
       float sunR=pow(max(dot(Rv,Ls),0.),300.)*6.+pow(max(dot(Rv,Ls),0.),30.)*0.25;
       vec3 glass=mix(vec3(0.006,0.012,0.035), vec3(0.012,0.016,0.03), pid)*(0.8+0.4*pid);
-      vec3 outer=glass+env*0.9+vec3(1.,0.85,0.6)*sunR*(1.-0.6*cap);
+      // 第 9 輪照物理：外側＝背對太陽，從 0.7 AU 外看地球只是一個點，幾乎沒東西可反射 → 近乎全黑的剪影，只留一點天光條帶
+      vec3 outer=glass*0.5+env*0.12+vec3(1.,0.85,0.6)*sunR*(1.-0.6*cap);
       outer=mix(outer, vec3(0.07,0.075,0.085)*(0.6+0.8*max(dot(N,normalize(Ls+V2)),0.))+vec3(0.6,0.5,0.35)*heat*0.08, gap);   // 格線：細銀框
       // 內側：被太陽燒
       float fz=max(face,0.);
@@ -234,12 +235,13 @@ const slatMat = new THREE.ShaderMaterial({
       float pz=fract(vRU.y*(vRU.x<0.5?8.:4.)-time*0.22+vRU.x*0.31);
       float pulse=smoothstep(0.025,0.,abs(pz-0.5))*vD*vD;
       c+=gold*pulse*edgeY*1.2;
+      c*=smoothstep(0.0,0.3,vD);   // 第 9 輪：收合時看不見（只剩擋在太陽前的剪影）
       // 正在翻開的那一刻：白熱一閃
       float flash=pow(sin(3.14159*clamp(vD,0.,1.)),6.);
       c+=vec3(1.,0.5,0.15)*flash*0.6;   // 翻面的白熱一閃（停在半開時不要一直亮成白）
       // 收起時沿環的小導航燈
       float node=smoothstep(0.14,0.,length(vec2(vL.x,vL.y*0.3)))*(1.-vD)*step(0.9,fract(vRU.y*(vRU.x<0.5?40.:21.)));
-      c+=vec3(1.,0.65,0.3)*node*(0.6+0.4*sin(time*2.+vRU.z*30.))*3.;
+      c+=vec3(1.,0.65,0.3)*node*(0.6+0.4*sin(time*2.+vRU.z*30.))*0.;   // 第 9 輪：導航燈拿掉（那麼遠的燈要亮到不合理）
       gl_FragColor=vec4(c,1.);
 #include <tonemapping_fragment>
 #include <colorspace_fragment>
@@ -254,17 +256,27 @@ slats.position.copy(sunC);
 scene.add(slats);
 // 環的骨架：每圈一條細管（收起時看得到的那條線）
 const railMat = new THREE.ShaderMaterial({
-  uniforms: { ...U },
+  uniforms: { ...U, ud: { value: 0 } },
   vertexShader: VS,
   fragmentShader: `${FH}
+    uniform float ud;
     void main(){
 #include <logdepthbuf_fragment>
       float ang=atan(vO.y,vO.x); float f=fract(ang/6.2832*300.); float sid=fract(sin(floor(ang/6.2832*300.)*12.9898)*43758.5);
       vec3 N=normalize(vN), Ls=normalize(sunPos-vW), V=normalize(cameraPosition-vW);
-      vec3 c=vec3(0.50,0.49,0.50)*(0.8+0.4*sid)*(0.35+0.65*max(dot(N,Ls),0.));
+      float lit=max(dot(N,Ls),0.);
+      float back=max(dot(-V,Ls),0.);                                   // 太陽在骨架後面（近側）
+      float rim=pow(1.-abs(dot(N,V)),4.)*back;                         // 逆光的亮邊
+      vec3 c=vec3(0.50,0.49,0.50)*(0.8+0.4*sid)*(0.04+0.96*lit)+vec3(1.,0.85,0.65)*rim*1.6;   // 第 8 輪：近側是剪影、只有邊亮
       c*=1.-0.25*smoothstep(0.08,0.,abs(f-0.5)-0.4);                // 節點
       c+=vec3(1.,0.92,0.8)*pow(max(dot(reflect(-V,N),Ls),0.),30.)*step(0.6,sid)*1.5;   // 一節一節的閃光
       c*=(1.-0.6*cap);
+      // 第 9 輪：收合時隱形；只有少數節點剛好把太陽反射進鏡頭，偶爾閃一下
+      float vis=smoothstep(0.,0.5,ud);
+      float gid=fract(sin(floor(ang/6.2832*300.)*78.233)*43758.5);
+      float tw=pow(0.5+0.5*sin(time*(0.25+0.3*gid)+gid*60.),12.);
+      float glint=step(0.975,gid)*tw*smoothstep(-0.2,0.6,lit);
+      c=c*vis+vec3(1.,0.95,0.85)*glint*3.*(1.-vis);
       gl_FragColor=vec4(c,1.);
 ${FOUT}
     }`,
@@ -273,7 +285,8 @@ const ringGroup = new THREE.Group();
 ringGroup.position.copy(sunC);
 scene.add(ringGroup);
 RINGS.forEach((r) => {
-  const t = new THREE.Mesh(new THREE.TorusGeometry(r.R, r.main ? RM * 0.012 : RM * 0.008, 6, 256), railMat);
+  const mat = new THREE.ShaderMaterial({ uniforms: { ...U, ud: { value: 0 } }, vertexShader: railMat.vertexShader, fragmentShader: railMat.fragmentShader });   // 每圈自己的展開量
+  const t = new THREE.Mesh(new THREE.TorusGeometry(r.R, r.main ? RM * 0.012 : RM * 0.008, 6, 256), mat);
   r.rail = t; ringGroup.add(t);
 });
 
@@ -478,6 +491,16 @@ function placeBeam(k) {
 const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), SC = new THREE.Vector3(), PO = new THREE.Vector3();
 const X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3();
 const S = { cap: 0, capT: 0, spin: 0, t: 0, ringD: new Float32Array(RINGS.length) };
+const CAM0 = cam.position.clone(), SUN0 = sunC.clone(), CAM_R = CAM0.length();
+const DRIFT = { amp: q.has('nodrift') ? 0 : 0.028, period: 300 };
+function driftCam(t) {
+  const a = DRIFT.amp * Math.sin(t * 2 * Math.PI / DRIFT.period), b = DRIFT.amp * 0.35 * Math.sin(t * 2 * Math.PI / (DRIFT.period * 1.7) + 1.3);
+  cam.position.set(-CAM_R * Math.sin(a) * Math.cos(b), CAM_R * Math.cos(a) * Math.cos(b), -CAM_R * Math.sin(b));
+  cam.updateMatrixWorld();
+  sunC.copy(SUN0).add(cam.position).sub(CAM0);   // 天空跟著鏡頭走＝無限遠
+  sun.position.copy(sunC); slats.position.copy(sunC); ringGroup.position.copy(sunC); sky.position.copy(cam.position);
+  U.sunPos.value.copy(sunC);
+}
 function ringBasis(r, spin) {
   // 回傳環平面的兩個軸 e1,e2 與法線 nrm（世界方向）
   const A = AXIS;
@@ -500,6 +523,7 @@ function updateRings() {
     const { e1, e2, nrm } = ringBasis(r, S.spin);
     r.rail.quaternion.setFromRotationMatrix(M4.makeBasis(e1, e2, nrm));
     const dk = S.ringD[ri];
+    r.rail.material.uniforms.ud.value = dk;
     for (let j = 0; j < r.n; j++) {
       const u = j / r.n, th = u * Math.PI * 2;
       // 展開的波：從環上的起點往前一路傳過去
@@ -549,6 +573,7 @@ if (CONFIG.polling) { requestState(); setInterval(requestState, 1000); }
 const _q = new THREE.Quaternion();
 function step(dt) {
   S.t += dt;
+  driftCam(S.t);
   const st = STATES[cur];
   let tgt = q.has('cap') ? +q.get('cap') : st.cap + (st.breathe ? st.breathe * Math.sin(S.t * 0.5) : 0);
   if (cur === 'clear' && !q.has('cap')) tgt += 0.05 * Math.max(0, Math.sin(S.t * 0.21)) ** 8; // 待命：偶爾一小段翻面
