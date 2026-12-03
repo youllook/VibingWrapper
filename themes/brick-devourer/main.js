@@ -84,15 +84,16 @@ const tw = (x, z, t) => (0.15 * Math.sin(x * 0.42 + z * 0.18 + t * 1.1) + 0.1 * 
 const waterU = {
   uTime: seaU.uTime, uAmp: seaU.uAmp, uSunVis: seaU.uSunVis, uGlint: seaU.uGlint,
   deep: { value: new THREE.Color(0x0a2c58) }, edge: { value: new THREE.Color(0x4fc8e8) }, skyTop: { value: new THREE.Color(0x3060a0) }, skyHor: { value: new THREE.Color(0xf0a060) },
-  haze: { value: new THREE.Color(0xd0a080) }, lampP: { value: new THREE.Vector3() }, lampC: { value: new THREE.Color(0) }, fogNear: { value: 30 }, fogFar: { value: 130 }, alpha: { value: 0.88 },
+  haze: { value: new THREE.Color(0xd0a080) }, uGold: { value: 0 }, lampP: { value: new THREE.Vector3() }, lampC: { value: new THREE.Color(0) }, fogNear: { value: 30 }, fogFar: { value: 130 }, alpha: { value: 0.88 },
 };
 const seaMat = new THREE.ShaderMaterial({
   uniforms: waterU, transparent: true,
-  vertexShader: `uniform float uTime,uAmp;varying vec3 vW,vN,vC;varying vec2 vCen;varying float vH;
+  vertexShader: `uniform float uTime,uAmp;varying vec3 vW,vN,vC;varying vec2 vCen;varying float vH,vTopY;
     ${WAVE_GLSL}
     void main(){
       vec3 p = position; vec2 c = instanceMatrix[3].xz;
-      p.y += tw(c, uTime) * uAmp + (fract(sin(dot(c, vec2(7.13, 3.71))) * 9137.1) - .5) * .12;
+      vTopY = tw(c, uTime) * uAmp + (fract(sin(dot(c, vec2(7.13, 3.71))) * 9137.1) - .5) * .34;   // 水磚沙盒第 4 項：每格高低差拉大，像積木疊出的階梯
+      p.y += vTopY;
       vec4 w = modelMatrix * instanceMatrix * vec4(p, 1.);
       vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); vCen = c;
       vH = fract(sin(dot(c, vec2(12.99, 78.23))) * 43758.5);
@@ -103,9 +104,9 @@ const seaMat = new THREE.ShaderMaterial({
       #endif
       gl_Position = projectionMatrix * viewMatrix * w;
     }`,
-  fragmentShader: `uniform float uTime,alpha,fogNear,fogFar;uniform vec3 uSunVis,uGlint,deep,edge,skyTop,skyHor,haze,lampP,lampC;
+  fragmentShader: `uniform float uTime,uAmp,alpha,fogNear,fogFar;uniform vec3 uSunVis,uGlint,deep,edge,skyTop,skyHor,haze,lampP,lampC;uniform float uGold;
     ${WAVE_GLSL}
-    varying vec3 vW,vN,vC;varying vec2 vCen;varying float vH;
+    varying vec3 vW,vN,vC;varying vec2 vCen;varying float vH,vTopY;
     void main(){
       vec3 V = normalize(cameraPosition - vW), N = normalize(vN);
       float top = step(.5, N.y);
@@ -115,32 +116,44 @@ const seaMat = new THREE.ShaderMaterial({
       vec2 d = abs(vW.xz - vCen) / .5;
       float rim = smoothstep(.84, 1., max(d.x, d.y)) * (.35 + .65 * fract(vH * 7.3));
       vec3 body = deep * (.75 + .5 * vH) * vC;
-      body = top > .5 ? mix(body, edge, rim * .4 + .08 * (1. - abs(vW.x - vCen.x) * 2.)) : body * 1.15;
+      // 水磚沙盒第 2 項：玻璃磚的厚邊會透光 —— 側面亮青色，朝太陽那側的邊染暖色；頂面邊緣也亮一圈
+      float sunSide = max(dot(normalize(N.xz + 1e-4), normalize(uSunVis.xz)), 0.);
+      // 第 2 輪（critic：側面像死白紙片）→ 側面是深藍半透明，只有靠磚頂那一條細邊亮
+      float topY = vTopY;   // 第 3 輪：磚頂高度在頂點算好傳過來（片段裡重算有精度誤差 → 整面側面亮成雜斑）
+      float edgeLine = 1. - smoothstep(.0, .07, topY - vW.y);
+      body = top > .5 ? mix(body, edge * 1.1, rim * .55) : body * .85 + edge * (edgeLine * .8 + .22 * smoothstep(.15, .7, topY - vW.y)) * (1. - smoothstep(20., 50., length(vW - cameraPosition)));   // 3c：側面下半透出一點青光（磚裡有光）
       // 斜看反射天空
       vec3 R = reflect(-V, n2);
       float near = exp(-(1. - dot(normalize(R.xz), normalize(uSunVis.xz))) * 18.);
       vec3 sky = mix(skyTop * .8, skyHor, near * (1. - smoothstep(0., .3, R.y)));
       float fres = .03 + .97 * pow(1. - max(dot(n2, V), 0.), 5.);
-      vec3 col = mix(body, sky, fres * .85);
+      vec3 col = mix(body, sky, fres * .45);   // 水磚沙盒第 5 項：頂面少反天光（原本 .85 → 磚頂發白發淡），磚身的深藍出來
       col *= .8 + .45 * smoothstep(-.25, .25, tw(vCen, uTime));
       // 太陽／月亮正下方的反光帶：方位角對上就亮，一格亮一格暗
       vec3 Sd = normalize(uSunVis);
       float az = 1. - dot(normalize(R.xz), normalize(Sd.xz));
       float band = exp(-az * 1300.) * pow(smoothstep(.3, 1., vH + .25 * sin(uTime * 2.3 + vH * 20.)), 3.);
       float g = max(dot(R, Sd), 0.);
-      float sp = smoothstep(.55, .9, sin(vW.x * 9. + uTime * 3. + vH * 30.) * sin(vW.z * 7. - uTime * 2.4 + vH * 17.));   // 格子裡的小亮點
-      col += uGlint * (band * (.35 + 2.2 * sp) + pow(g, 600.) * 5.) * top;
+      float sp = smoothstep(.75, .97, sin(vW.z * 24. + uTime * 2.5 + vH * 30.)) * smoothstep(.2, .9, sin(vW.x * 3.1 + uTime * 1.3 + vH * 12.));   // 第 3 輪：細的橫向碎光（原本是圓點，critic：像貼紙）
+      vec3 gc = mix(uGlint, vec3(1., .55, .15) * length(uGlint) * .8, uGold);   // 第 3 輪：黃昏的光路是飽和金色（淡橘＋藍＝粉）
+      col += gc * (band * (.25 + 2.6 * sp) + pow(g, 600.) * 5.) * top;
       { vec2 dl = vW.xz - lampP.xz; dl.y *= .55; col += lampC * exp(-dot(dl, dl) * 1.4) * (.6 + .8 * sp) * top; }
+      // （第 3 項的暖點被 2b 取代，第 3 輪拿掉：側面條紋雜斑）
+      // 第 2 輪 2b：朝夕陽方向的近處水磚，頂面的邊和側面那條細邊被逆光點成金橘（目標圖左前景）
+      { float d = length(vW - cameraPosition), az2 = pow(max(dot(normalize(-V.xz), normalize(Sd.xz)), 0.), 6.);
+        float wide = top > .5 ? smoothstep(.55, 1., max(abs(vW.x - vCen.x), abs(vW.z - vCen.y)) / .5) : 1. - smoothstep(.0, .18, topY - vW.y);
+        float lit = (top > .5 ? wide * .25 : wide) * az2 * (1. - smoothstep(8., 28., d)) * smoothstep(.55, .85, vH);
+        col += vec3(1., .3, .03) * 1.7 * lit * uGold; }   // 第 3 輪 3c：太亮被色調映射壓成米白 → 降亮度、更飽和   // 第一版太弱、第二版每塊都框白邊 → 只亮側面、少數磚、飽和橘
       // 海霧
       float fd = smoothstep(fogNear, fogFar, length(vW - cameraPosition));
       col = mix(col, haze, fd);
-      gl_FragColor = vec4(col, mix(alpha, 1., fd));
+      gl_FragColor = vec4(col, mix(top > .5 ? alpha : .96, 1., fd));   // 第 3 輪：側面幾乎不透（水底光紋透過側面像刮痕雜斑）
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`,
 });
 const TS = 1.0, SEA_X = 40, SEA_Z0 = -70, SEA_Z1 = 30;
-const tileGeo = roundBox(TS * 0.992, 0.3, TS * 0.992, 0.05, 2); tileGeo.translate(0, -0.15, 0);
+const tileGeo = roundBox(TS * 0.992, 0.9, TS * 0.992, 0.06, 2); tileGeo.translate(0, -0.45, 0);   // 水磚沙盒第 4 項：厚磚（側面才露得出來）
 const NX = Math.round(2 * SEA_X / TS), NZ = Math.round((SEA_Z1 - SEA_Z0) / TS);
 const tiles = new THREE.InstancedMesh(tileGeo, seaMat, NX * NZ);
 tiles.receiveShadow = false; tiles.frustumCulled = false;
@@ -163,7 +176,7 @@ const floor = new THREE.Mesh(new THREE.PlaneGeometry(2 * SEA_X, SEA_Z1 - SEA_Z0)
   fragmentShader: `uniform float uTime,fogNear,fogFar;uniform vec3 base,caus,haze;varying vec3 vW;
     float net(vec2 p){p+=vec2(sin(p.y*1.3+uTime*.6),cos(p.x*1.1-uTime*.5))*.35;vec2 q=abs(fract(p)-.5);return pow(1.-min(q.x,q.y)*2.,6.);}
     void main(){vec2 p=vW.xz*.7;float c=net(p)*.6+net(p*1.7+3.1)*.4;
-      vec3 col=base+caus*c*.9;
+      vec3 col=base+caus*c*.3;   // 水磚沙盒第 6 項：水底光紋壓暗（透上來像一層白網，目標圖沒有）
       col=mix(col,haze,smoothstep(fogNear,fogFar,length(vW-cameraPosition)));
       gl_FragColor=vec4(col,1.);
       #include <tonemapping_fragment>
@@ -647,17 +660,17 @@ function skyUpdate() {
   hemi.color.copy(K.top).lerp(new THREE.Color(0xdde6f0), 0.7);   // 積木陰面要灰白、不要粉紫
   hemi.groundColor.copy(K.water).multiplyScalar(0.6);
   farSea.material.color.copy(K.water).multiplyScalar(0.7);
-  waterU.deep.value.copy(K.water).multiplyScalar(0.45); waterU.edge.value.copy(K.water).lerp(new THREE.Color(0x8ae8ff), 0.45);
+  waterU.deep.value.copy(K.water).multiplyScalar(0.45 + (h >= 20.5 || h < 4.5 ? 0.35 : 0));   // 第 3 輪：夜裡磚頂要深藍、不是黑 waterU.edge.value.copy(K.water).lerp(new THREE.Color(0x8ae8ff), 0.45);
   waterU.skyTop.value.copy(K.top); waterU.skyHor.value.copy(K.hor);
   const night = h >= 20.5 || h < 4.5 ? 1 : h > 19.5 ? h - 19.5 : h < 5.5 ? 5.5 - h : 0;
   // 太陽：早上右後方、午後繞到左後方，低角度逆光；夜裡月光從右上
   const ang = THREE.MathUtils.clamp((h - 6) / 12, 0, 1) * Math.PI;
-  seaU.uGlint.value.copy(K.sun).multiplyScalar(night > 0.5 ? 0.6 : 1.6);
+  seaU.uGlint.value.copy(K.sun).multiplyScalar(night > 0.5 ? 1.7 : 1.6);   // 第 2 輪 2c：月光路太弱（critic：月下沒有銀色碎光）
   // 夜裡：海霧不能比天暗（第 2 輪 night「地平線一條黑帶」）；水磚更透，看得到沉下去的礁石
   if (night > 0) scene.fog.color.lerp(K.hor, night);
-  waterU.haze.value.copy(scene.fog.color); waterU.alpha.value = 0.55 - night * 0.12;
+  waterU.haze.value.copy(scene.fog.color); waterU.alpha.value = 0.72 - night * 0.12;
   floorU.base.value.copy(K.water).multiplyScalar(0.35); floorU.caus.value.copy(K.water).lerp(new THREE.Color(0x9af0ff), 0.5).multiplyScalar(1 - night * 0.7);
-  waterU.edge.value.multiplyScalar(1 - night * 0.5);
+  waterU.edge.value.multiplyScalar(1 - night * 0.4);   // 第 3 輪：夜裡磚邊再淡（critic：像發亮的線框托盤）   // 第 2 輪 2d：夜裡每塊磚靠細細的青色邊勾出來（目標圖）
   // 跟後製畫的太陽／月亮同一個方向
   SUNVIS.set((h < 12 ? 1 : -1) * 0.62, 0.05 + 0.5 * Math.max(0, Math.sin(ang)) ** 3, -0.8).normalize();
   seaU.uSunVis.value.copy(night > 0.5 ? MOONVIS : SUNVIS);
@@ -677,7 +690,7 @@ function skyUpdate() {
   }
   const U = postMat.uniforms;
   U.grade.value = 0.25 + 0.75 * gold; U.cool.value = night * 0.25; U.moonAmt.value = night;
-  U.sunAmt.value = gold * (1 - night);
+  U.sunAmt.value = gold * (1 - night); waterU.uGold.value = gold * (1 - night);
   skyU.top.value.copy(K.top); skyU.hor.value.copy(K.hor); skyU.sunC.value.copy(K.sun); skyU.gold.value = Math.max(gold, 0.35); skyU.night.value = night;
   U.glowC.value.copy(K.sun).multiplyScalar(0.8 * gold);
   renderer.toneMappingExposure = 1.08 - night * 0.15;
@@ -693,7 +706,7 @@ const postMat = new THREE.ShaderMaterial({
   vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
   fragmentShader: `uniform sampler2D tDiffuse;uniform vec2 res,sunUV,moonUV;uniform float focus,amount,grade,cool,moonAmt,sunAmt;uniform vec3 glowC;varying vec2 vUv;
     void main(){
-      float r=smoothstep(.12,.5,abs(vUv.y-focus))*amount*res.y*.007;
+      float r=smoothstep(.12,.5,abs(vUv.y-focus))*amount*res.y*.007*(vUv.y<focus?.3:1.);   // 水磚沙盒第 1 項：下面（海）少糊一點，水磚的邊才看得到
       vec4 acc=texture2D(tDiffuse,vUv);
       for(int i=0;i<20;i++){float a=float(i)*2.39996;vec2 o=vec2(cos(a),sin(a))*sqrt((float(i)+.5)/20.)*r/res;acc+=texture2D(tDiffuse,vUv+o);}
       vec4 c=acc/21.;
@@ -741,6 +754,7 @@ function autoRes(iv) {
   if (r !== AR.res) { AR.res = r; AR.slow = AR.good = 0; AR.ema = 33; renderer.setPixelRatio(r); resize(); }
 }
 function draw() {
+  if (debugMode) { renderer.setRenderTarget(null); renderer.render(scene, cam); return; }   // 診斷圖：不過後製
   renderer.setRenderTarget(rt); renderer.render(scene, cam); renderer.setRenderTarget(null); renderer.render(postScene, postCam);
 }
 function loop(now) {
@@ -754,4 +768,19 @@ function loop(now) {
 }
 requestAnimationFrame(loop);
 function jump(state, secs) { applyState(state); for (let i = 0; i < secs * 30; i++) step(1 / 30); draw(); }
-window.theme = { PARAMS: P, STATES, CONFIG, S: S_, AR, N, BOAT, applyState, requestState, step, draw, jump, renderer, scene, cam, count, event };
+// ---------- 診斷圖（taste-shoot --diag）：'id' 海＝藍、天＝紅、主體（吞噬者＋船）＝綠；'nopost' 後製前 ----------
+let debugMode = null;
+function debugView(mode) {
+  debugMode = mode;
+  if (mode !== 'id') return;
+  const sea = new Set([tiles, floor, farSea]); scene.traverse(o => { if (o.material === farSea.material) sea.add(o); });
+  const subj = new Set([bricks]); boat.traverse(o => { if (o.isMesh) subj.add(o); });
+  scene.traverse(o => {
+    if (!(o.isMesh || o.isPoints || o.isLine || o.isSprite)) return;
+    const c = sea.has(o) ? 0x0000ff : o === sky ? 0xff0000 : subj.has(o) ? 0x00ff00 : null;
+    if (c === null) { o.visible = false; return; }
+    o.material = new THREE.MeshBasicMaterial({ color: c, side: o === sky ? THREE.BackSide : THREE.FrontSide, fog: false });
+  });
+  scene.fog.near = 1e5; scene.fog.far = 2e5; renderer.toneMapping = THREE.NoToneMapping;
+}
+window.theme = { debugView, PARAMS: P, STATES, CONFIG, S: S_, AR, N, BOAT, applyState, requestState, step, draw, jump, renderer, scene, cam, count, event };
