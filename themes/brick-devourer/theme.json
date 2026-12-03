@@ -1,0 +1,11 @@
+{
+  "name": "吞噬者積木版",
+  "name_en": "Brick Devourer",
+  "order": 67,
+  "entry": "index.html",
+  "enabled": true,
+  "bundled": false,
+  "description": "黃昏的積木海上，一堆積木礁石一塊塊飛起，疊成兩條觸手＋一張巨口的海洋吞噬者；牠永遠差最後一塊，只好崩回海裡再長一次。前景的小漁船越來越靠近那張嘴。",
+  "description_en": "On a sea of glassy brick tiles, a reef of toy bricks flies up to become the Ocean Devourer — two arching tentacles and a gaping mouth — always one brick short, so it crumbles back and grows again while a little fishing boat drifts ever closer.",
+  "tags": ["海洋", "風格實驗"]
+}
