@@ -42,7 +42,7 @@
 const FPS = 30;
 const RES_SCALE = 0.5;
 const CONFIG = { fullTransition: 4.0, polling: true, clockHours: /[?&]day=1/.test(location.search) ? 10.5 : /[?&]night=1/.test(location.search) ? 22 : null, skip: '',
-                 bladesHigh: 80000, bladesLow: 200000, expoHigh: 1.4, expoLow: 2.25, msaa: true };   // clockHours: test override (0–24), null = real time
+                 bladesHigh: 52000, bladesLow: 200000, expoHigh: 1.4, expoLow: 2.25, msaa: true };   // clockHours: test override (0–24), null = real time
 const DEBOUNCE_MS = 300;
 const POLL_MS = 1000;
 const CAM_H = 1.65;                          // 稻田: eye a little above the rice                          // eye height above the (flat, near) ground: standing in the grass, the hills stay in view
@@ -52,7 +52,7 @@ const ZFAR = 600.0;
 const LOD_DIST = 11.0;                       // high-detail blades up to here
 const GRASS_MAX = 70.0;                      // blades fade out here; beyond: the analytic carpet
 const Z_NEAR_BLADES = 0.6;
-const ROW_X = 0.30, ROW_Z = 0.21, HILL_R = 0.075;   // 稻田: row spacing across / along the rows, hill radius (m)
+const ROW_X = 0.40, ROW_Z = 0.21, HILL_R = 0.05;    // 稻田: row spacing across / along the rows, hill radius (m)
 
 // parameter ranges (used to normalise transition distances)
 const PARAMS = {
@@ -70,7 +70,7 @@ const PARAMS = {
 const STATES = {
   clear:    { sway: 0.25, gustRate: 0.05, gustStrength: 0.30, cloudCover: 0.25, skyBrightness: 1.00, warmth: 0.05, haze: 0.22, beacon: 0, busy: 0.12 },
   overcast: { sway: 0.50, gustRate: 0.14, gustStrength: 0.60, cloudCover: 0.30, skyBrightness: 1.00, warmth: 0.00, haze: 0.24, beacon: 0, busy: 0.55 },
-  storm:    { sway: 0.49, gustRate: 0.34, gustStrength: 0.70, cloudCover: 0.32, skyBrightness: 1.00, warmth: 0.00, haze: 0.26, beacon: 0, busy: 1.00 },
+  storm:    { sway: 0.70, gustRate: 0.34, gustStrength: 0.85, cloudCover: 0.32, skyBrightness: 1.00, warmth: 0.00, haze: 0.26, beacon: 0, busy: 1.00 },
   clearing: { sway: 0.12, gustRate: 0.03, gustStrength: 0.20, cloudCover: 0.22, skyBrightness: 1.00, warmth: 1.00, haze: 0.28, beacon: 0, busy: 0.30 },
   waiting:  { sway: 0.05, gustRate: 0.00, gustStrength: 0.00, cloudCover: 0.28, skyBrightness: 0.92, warmth: 0.10, haze: 0.26, beacon: 1, busy: 0.40 },
 };
@@ -249,7 +249,7 @@ float gustAt(vec2 p) {
 float riceWave(vec2 p) {
   float ph = p.x * 0.35 + p.y * 0.50 - uTime * 2.2 + snoise(p * 0.05) * 0.8;   // loop 2: crests run across the view and roll toward us
   float w = sin(ph) * 0.5 + 0.5;
-  return (w * w - 0.33) * smoothstep(0.15, 0.5, uSway) * (0.7 + 0.6 * noise(p * 0.05 + 3.0));
+  return (pow(w, 1.4) - 0.40) * smoothstep(0.15, 0.5, uSway) * (0.7 + 0.6 * noise(p * 0.05 + 3.0));
 }
 // wind as a lean vector (xz, radians): a slowly turning direction field × an eased strength field (Quick_Grass),
 // plus the gust fronts pushing along +x
@@ -265,7 +265,12 @@ vec2 windLean(vec2 p) {
 // sunlight reaching the ground (cloud shadows drifting with the wind)
 float lightAt(vec2 p) {
   float s = fbm2((p - vec2(uShadowDrift, uShadowDrift * 0.3)) * 0.016);             // 稻田: big cloud shadows sweeping the fields
-  return 1.0 - smoothstep(0.50, 0.58, s) * 0.60 * uCloudShadow;   // 稻田 loop 2: a cloud shadow you can see on the field                    // 稻田: an occasional shadow drifting over
+  float sh = smoothstep(0.50, 0.58, s) * 0.60;
+  // 稻田 loop 3: one big cloud shadow always drifting across the middle distance (left → right, ~4 min a pass)
+  vec2 c = vec2(-60.0 + mod(uTime * 0.5 + 45.0, 120.0), 22.0);
+  vec2 d = (p - c) / vec2(20.0, 11.0);
+  float blob = smoothstep(1.0, 0.55, length(d) + (fbm2(p * 0.12) - 0.5) * 0.45);
+  return 1.0 - max(sh, blob * 0.68) * uCloudShadow;   // 稻田 loop 2: a cloud shadow you can see on the field                    // 稻田: an occasional shadow drifting over
 }
 // aerial perspective: scattering towards the haze colour with distance; stronger looking into the light
 vec3 fog(vec3 c, float dist, vec3 dir) {
@@ -285,7 +290,7 @@ vec3 finish(vec3 c) {
 vec3 shadeBlade(vec3 albedo, vec3 N, vec3 V, float heightPercent, float lodFade, float g, float shade, vec3 world) {
   float wrap = 0.18;                                                          // v2: 0.35 flattened every blade to the same value
   float dotNL = saturate((dot(N, uLightDir) + wrap) / (1.0 + wrap));
-  vec3 direct = uLightCol * dotNL * shade * mix(0.18, 1.0, smoothstep(0.25, 0.95, heightPercent));   // 稻田 loop 2: the canopy shades its own lower half
+  vec3 direct = uLightCol * dotNL * shade * mix(0.18 - 0.12 * uWarm, 1.0, smoothstep(0.25 + 0.3 * uWarm, 0.95, heightPercent));   // low sun: only the tops catch it   // 稻田 loop 2: the canopy shades its own lower half
   vec3 H = normalize(uLightDir + V);
   float spec = pow(saturate(dot(N, H)), 36.0) * (0.16 + 0.45 * heightPercent) * (1.0 + 0.4 * max(g, 0.0)) * shade * (1.0 - 0.6 * lodFade);
   float back = saturate((dot(V, -uLightDir) + wrap) / (1.0 + wrap));
@@ -326,7 +331,7 @@ void main() {
   float randomShade = remap(hv.y, 0.0, 1.0, 0.38, 1.12);                          // v2: wider per-blade value range
   float randomHeight = remap(hv.z, 0.0, 1.0, 0.86, 1.10) * (1.0 - lodFadeIn);       // 稻田: an even crop
   randomHeight *= 1.0;           // a few tall seed stalks in the near field (depth cue)
-  float randomLean = remap(hv.w * hv.w, 0.0, 1.0, 0.10, 0.85);                   // 稻田: some leaves stand, some arch over
+  float randomLean = remap(hv.w * hv.w, 0.0, 1.0, 0.12, 1.15);                   // 稻田: some leaves stand, some arch over
   float leanAnim = snoise(vec2(uTime * 0.35) + root * 137.4) * 0.08;
   float SEG = uGrassParams.x, VERTS = uGrassParams.y;
   float vertID = float(gl_VertexID);
@@ -558,7 +563,8 @@ vec3 skyColour(vec3 dir) {
   // Mie forward glow around the sun (wider & warmer when the sun is low / hazy)
   float lowSun = saturate(1.0 - uLightDir.y / 0.4);
   float glow = exp(-(1.0 - mu) * 500.0) * 0.9 + exp(-(1.0 - mu) * 60.0) * 0.025 + exp(-(1.0 - mu) * 8.0) * (0.30 * lowSun);   // 稻田 loop 1: a small hot sun in a blue sky (the wide glow washed the sky white)
-  col += uSunCol * glow * uSunUp * (1.0 - uNight) * (1.0 - 0.55 * uBeacon);   // 稻田 loop 2: 等你's star is the one bright point
+  col += uSunCol * glow * uSunUp * (1.0 - uNight) * (1.0 - 0.55 * uBeacon);
+  col += vec3(1.0, 0.62, 0.28) * (exp(-(1.0 - mu) * 14.0) * 0.45 + exp(-(1.0 - mu) * 4.0) * 0.06) * uWarm * (1.0 - 0.6 * saturate(dir.y * 3.0)) * uSunUp * (1.0 - uNight);   // 稻田 loop 3: 剛做完 — warm gold sky toward the sun   // 稻田 loop 2: 等你's star is the one bright point
   return col;
 }
 void main() {
@@ -723,10 +729,10 @@ void main() {
     vec2 bd = (uv - vec2(0.58, 0.80)) * vec2(aspect, 1.0);
     float br = length(bd);
     float pulse = pow(0.5 + 0.5 * sin(t * 2.2 - 1.57), 2.0);
-    float core = exp(-br * 110.0) * 1.6;
-    float halo = exp(-br * 16.0) * 0.30 + exp(-br * 5.0) * 0.08;
+    float core = exp(-br * 130.0) * 1.2;                                        // 稻田 loop 3: smaller, so it doesn't fight the sun
+    float halo = exp(-br * 22.0) * 0.16 + exp(-br * 6.0) * 0.03;
     float spikes = exp(-abs(bd.x) * 320.0) * exp(-abs(bd.y) * 14.0) + exp(-abs(bd.y) * 320.0) * exp(-abs(bd.x) * 14.0);
-    col += vec3(1.0, 0.91, 0.74) * (core * (0.55 + 0.45 * pulse) + (halo + spikes * 0.7) * pulse) * uBeacon;
+    col += vec3(1.0, 0.91, 0.74) * (core * (0.55 + 0.45 * pulse) + (halo + spikes * 0.3) * pulse) * uBeacon;
   }
   fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
@@ -827,7 +833,7 @@ void main() {
   vec2 sd = s1.xy / s1.w - s0.xy / s0.w; sd.x *= uRes.x / uRes.y;
   vTilt = atan(sd.x, max(sd.y, 1e-4));                                          // the head follows its stem's lean
   vType = floor(aF.w); vSeed = fract(aF.w);
-  const float size = 0.34;                                                      // panicle sprite (m)
+  const float size = 0.40;                                                      // panicle sprite (m)
   p.y += size * 0.5 * 0.25;                                                     // its foot (q.y = -0.25) sits on the stem top
   vec4 c = uViewProj * vec4(p, 1.0);
   gl_Position = c;
@@ -851,33 +857,51 @@ void main() {
     r.x *= side;                                                                // hang to either side
     float lift = 0.12 + 0.70 * fract(vSeed * 5.9), reach = 0.28 + 0.52 * fract(vSeed * 8.3), gs = 0.8 + 0.45 * fract(vSeed * 6.7);
     vec2 P0 = vec2(0.0, -0.25), P1 = vec2(reach * (0.4 + 0.4 * fract(vSeed * 1.9)), lift + 0.15), P2 = vec2(reach, -0.95 + 0.6 * fract(vSeed * 2.3));
+    // loop 3: a main axis plus hanging side branches, each carrying separate grains (it read as one sawtooth strip)
     float rach = 1e3, g = 0.0, tone = 0.0, gl = 0.0;
     vec2 prev = P0;
-    for (int k = 1; k <= 16; k++) {
-      float t = float(k) / 16.0;
+    for (int k = 1; k <= 12; k++) {
+      float t = float(k) / 12.0;
       vec2 B = mix(mix(P0, P1, t), mix(P1, P2, t), t);
-      vec2 T = normalize(mix(P1 - P0, P2 - P1, t));
-      vec2 sg = B - prev, w = r - prev;                                         // the rachis: distance to this segment
+      vec2 sg = B - prev, w = r - prev;
       rach = min(rach, length(w - sg * clamp(dot(w, sg) / dot(sg, sg), 0.0, 1.0)));
       prev = B;
-      if (t < 0.30) continue;                                                   // the neck is bare
-      float alt = mod(float(k), 2.0) * 2.0 - 1.0;
-      vec2 Nn = vec2(-T.y, T.x);
-      float gw = mix(0.036, 0.026, t) * gs;
-      vec2 c = B + Nn * alt * gw * 0.9 + T * 0.02;
-      vec2 p = r - c;
-      vec2 e = vec2(dot(p, Nn), dot(p, T));
-      float d = length(e / vec2(gw, gw * 2.5));
-      float hit = smoothstep(1.0, 0.7, d);
+      if (t < 0.4 || mod(float(k), 2.0) < 0.5) continue;                       // grains on the axis: every other step, with gaps
+      vec2 T = normalize(mix(P1 - P0, P2 - P1, t));
+      vec2 p = r - B - vec2(T.y, -T.x) * 0.012;
+      vec2 e = vec2(dot(p, vec2(-T.y, T.x)), dot(p, T));
+      float gw = 0.036 * gs;
+      float d = length(e / vec2(gw, gw * 2.3));
+      float hit = smoothstep(1.0, 0.78, d);
       if (hit > g) { g = hit; tone = fract(vSeed * 13.7 + float(k) * 0.37); gl = 1.0 - d; }
     }
-    float rr = smoothstep(0.030, 0.012, rach);
+    for (int j = 0; j < 4; j++) {                                               // side branches hanging off the arch
+      float tj = 0.38 + 0.16 * float(j) + 0.05 * fract(vSeed * (3.1 + float(j)));
+      vec2 B = mix(mix(P0, P1, tj), mix(P1, P2, tj), tj);
+      float sd = mod(float(j), 2.0) * 2.0 - 1.0;
+      vec2 dir = normalize(vec2(0.20 * sd + 0.45, -1.0));
+      float L = (0.16 + 0.16 * fract(vSeed * (7.3 + float(j)))) * gs;
+      vec2 w = r - B;
+      float tb = clamp(dot(w, dir) / L, 0.0, 1.0);
+      rach = min(rach, length(w - dir * tb * L) + 0.004);
+      for (int i = 1; i <= 4; i++) {
+        float ti = float(i) / 4.3;
+        vec2 c = B + dir * ti * L + vec2(-dir.y, dir.x) * (mod(float(i), 2.0) - 0.5) * 0.045;
+        vec2 p = r - c;
+        vec2 e = vec2(dot(p, vec2(-dir.y, dir.x)), dot(p, dir));
+        float gw = 0.032 * gs;
+        float d = length(e / vec2(gw, gw * 2.3));
+        float hit = smoothstep(1.0, 0.78, d);
+        if (hit > g) { g = hit; tone = fract(vSeed * 5.3 + float(i * 7 + j) * 0.29); gl = 1.0 - d; }
+      }
+    }
+    float rr = smoothstep(0.022, 0.009, rach);
     a = max(rr, g);
     vec3 green = vec3(0.11, 0.16, 0.032), gold = vec3(0.33, 0.235, 0.050);      // 青 … 金 (amber, not lemon)
-    float ripe = 0.30 + 0.65 * fract(vSeed * 9.1);
-    alb = mix(green, gold, clamp(ripe + (tone - 0.5) * 0.35, 0.0, 1.0)) * mix(0.70, 1.0, gl) * (0.78 + 0.22 * fract(vSeed * 5.3));
-    alb = mix(alb, vec3(0.16, 0.18, 0.04), rr * (1.0 - g));                    // the bare rachis: straw green
-    alb *= mix(0.65, 1.0, smoothstep(-0.9, 0.3, r.y));                          // the hanging tips sit lower, in the canopy's shade
+    float ripe = 0.25 + 0.65 * fract(vSeed * 9.1);
+    alb = mix(green, gold, clamp(ripe + (tone - 0.5) * 0.7, 0.0, 1.0)) * mix(0.62, 1.05, gl) * (0.78 + 0.22 * fract(vSeed * 5.3));   // each grain its own shade
+    alb = mix(alb, vec3(0.12, 0.17, 0.035), rr * (1.0 - g));                   // the bare branches stay green
+    alb *= mix(0.65, 1.0, smoothstep(-0.9, 0.3, r.y));
     shine = g * smoothstep(0.2, 0.9, gl);
   }
   if (a < 0.12) discard;
@@ -936,7 +960,7 @@ void main() {
   vec3 col = mix(uCloudShade, uCloudLit, smoothstep(0.15, 0.95, lit));
   col *= mix(0.72, 1.0, smoothstep(0.0, 0.45, hf));                            // darker, bluer bellies
   vec3 V = normalize(vW - uCam);
-  col += uSunCol * pow(max(dot(V, uSunDir), 0.0), 10.0) * (1.0 - smoothstep(0.3, 0.9, a)) * 0.8;   // silver lining against the sun
+  col += uSunCol * pow(max(dot(V, uSunDir), 0.0), 10.0) * (1.0 - smoothstep(0.3, 0.9, a)) * 0.15;   // silver lining (loop 3: was a white outline) against the sun
   col = mix(col, col * vec3(1.25, 0.85, 0.70) + vec3(0.10, 0.03, 0.0), uTwilight * lit * 0.8);
   col = mix(col, uHazeCol, 1.0 - exp(-distance(vW, uCam) * 0.00006));
   vec3 o = finish(col);
@@ -1073,7 +1097,7 @@ function buildGrass() {
   gl.bindBuffer(gl.ARRAY_BUFFER, bufLow); gl.bufferData(gl.ARRAY_BUFFER, grassLow, gl.STATIC_DRAW);
 }
 const SEG_HIGH = 7, SEG_LOW = 1;
-const GRASS_W = 0.026, GRASS_H = 0.80;        // 稻田: rice leaves        // blade width / height (m) before the per-blade variation
+const GRASS_W = 0.036, GRASS_H = 0.80;        // 稻田: rice leaves        // blade width / height (m) before the per-blade variation
 const VERTS_HIGH = (SEG_HIGH + 1) * 2, VERTS_LOW = (SEG_LOW + 1) * 2;
 // terrain grid: rows geometric in z, columns span the view trapezoid
 let terrainCount = 0, bufTerrain, idxTerrain;
@@ -1268,7 +1292,7 @@ function lighting(sk) {
   const sunDir = [Math.sin(az) * Math.cos(alt), Math.sin(alt), Math.cos(az) * Math.cos(alt)];
   const moonDir = [Math.sin(0.42) * Math.cos(0.26), Math.sin(0.26), Math.cos(0.42) * Math.cos(0.26)];
   const lowSun = clamp01(1 - alt / (22 * Math.PI / 180));                               // 1 when the sun is low
-  let sunCol = mix3([1.0, 0.95, 0.88], [1.0, 0.42, 0.14], Math.pow(lowSun, 1.6));
+  let sunCol = mix3([1.0, 0.95, 0.88], [1.0, 0.58, 0.22], Math.pow(lowSun, 1.6));   // 稻田 loop 3: gold, not red (red glow over blue sky read lavender)
   sunCol = mix3(sunCol, [1.0, 0.64, 0.30], warm * 0.65);
   const sunI = sk.sunUp * (1 - night) * lerp(1.0, 0.18, cloud * cloud) * lerp(0.45, 1.0, b);
   const moonI = night * 0.07 * lerp(1.0, 0.35, cloud);
@@ -1281,12 +1305,12 @@ function lighting(sk) {
   horizonC = mix3(horizonC, scale3([0.55, 0.57, 0.58], lerp(0.6, 1.0, b)), cloud * 0.2);
   zenith = mix3(zenith, [0.10, 0.14, 0.38], tw * 0.5);                                // 稻田 loop 1: dusk stays blue overhead (was pink-violet)
   horizonC = mix3(horizonC, [0.95, 0.62, 0.30], tw * 0.75 * (1 - cloud * 0.6));
-  horizonC = mix3(horizonC, [0.80, 0.62, 0.40], warm * 0.45 * (1 - night));           // 稻田 loop 2: 剛做完 — a warm gold low sky (orange glow over blue read lavender)
+  horizonC = mix3(horizonC, [0.85, 0.70, 0.42], warm * 0.30 * (1 - night));           // 稻田 loop 2: 剛做完 — a warm gold low sky (orange glow over blue read lavender)
   zenith = mix3(zenith, [0.010, 0.016, 0.040], night);
   horizonC = mix3(horizonC, [0.035, 0.045, 0.075], night);
   const hazeCol = mix3(horizonC, scale3([0.74, 0.75, 0.74], lerp(0.16, 1.0, b * b)), cloud * 0.35 * (1 - night));
   let cloudLit = mix3([0.15, 0.155, 0.17], [1.25, 1.22, 1.15], b * b);
-  let cloudShade = mix3([0.045, 0.05, 0.06], [0.62, 0.68, 0.82], b * b);   // 稻田 loop 1: white cumulus, not grey
+  let cloudShade = mix3([0.045, 0.05, 0.06], [0.40, 0.46, 0.60], b * b);   // 稻田 loop 3: grey-blue bellies give the cumulus volume   // 稻田 loop 1: white cumulus, not grey
   cloudLit = mix3(cloudLit, [1.35, 0.95, 0.60], tw * 0.6); cloudShade = mix3(cloudShade, [0.40, 0.36, 0.42], tw * 0.5);
   cloudLit = mix3(cloudLit, [1.35, 1.02, 0.72], warm * 0.45); cloudShade = mix3(cloudShade, [0.62, 0.55, 0.55], warm * 0.35);   // 稻田 loop 2: clouds catch the low gold too
   cloudLit = mix3(cloudLit, [0.10, 0.12, 0.18], night); cloudShade = mix3(cloudShade, [0.03, 0.035, 0.06], night);
@@ -1300,7 +1324,7 @@ function lighting(sk) {
   // field comes from the green-yellow panicles alone
   const colA = [0.045, 0.14, 0.015], colB = [0.030, 0.12, 0.018], colC = [0.020, 0.095, 0.025], colD = [0.10, 0.10, 0.03];   // 稻田 loop 2: vivid leaf green (the heads carry the gold)
   const tipA = [0.10, 0.28, 0.035], tipB = [0.17, 0.30, 0.040];   // 稻田 loop 2: green-yellow tips (gold tips read olive)
-  const exposure = lerp(0.82, 2.4, night) * lerp(1.0, 1.32, warm) * lerp(1.0, 1.25, Math.pow(lowSun, 2) * (1 - night));   // v2: 1.0 by day pushed the lit blades into ACES' flat shoulder
+  const exposure = lerp(0.82, 2.4, night) * lerp(1.0, 1.08, warm) * lerp(1.0, 1.25, Math.pow(lowSun, 2) * (1 - night));   // v2: 1.0 by day pushed the lit blades into ACES' flat shoulder
   return { sunDir, moonDir, lightDir, lightCol, sunCol: scale3(sunCol, 1.4 * sk.sunUp), zenith, horizonC, hazeCol, cloudLit, cloudShade, ambSky, ambGround, colA, colB, colC, colD, tipA, tipB, exposure };
 }
 
