@@ -178,10 +178,17 @@ func _build_environment() -> void:
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color(0.02, 0.06, 0.11)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.5, 0.55, 0.6)
+	env.ambient_light_color = Color(0.36, 0.5, 0.68)   # sky fill: the shadow side of the hull goes blue
 	env.ambient_light_energy = 0.45
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 1.05
+	# the sun's glitter spills a little (taste loop 2026-12-02): only what is brighter than white glows
+	env.glow_enabled = true
+	env.glow_hdr_threshold = 1.0
+	env.glow_intensity = 0.9
+	env.glow_strength = 1.0
+	env.glow_bloom = 0.0
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	env_res = env
 	var we := WorldEnvironment.new()
 	we.environment = env
@@ -189,7 +196,7 @@ func _build_environment() -> void:
 	# low afternoon sun from the far left, so its glitter lands in the top-left corner of the frame
 	sun = DirectionalLight3D.new()
 	sun.light_energy = 1.6
-	sun.light_color = Color(1.0, 0.95, 0.86)
+	sun.light_color = Color(1.0, 0.9, 0.74)
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 220.0
 	add_child(sun)
@@ -342,10 +349,20 @@ func _make_kraken(scale_v: Vector3, pose: Basis) -> Dictionary:
 	# wet skin: the GLB's colour/normal/roughness, a little glossier, plus a clear wet film (one material for all of them)
 	if skin_mat == null:
 		skin_mat = (body.mesh.surface_get_material(0) as StandardMaterial3D).duplicate()
-		skin_mat.roughness = 0.55
+		# under water nothing glints: the wet film is the sea's own surface now (taste loop 2026-12-02: the hard cyan
+		# highlights read as a model lit in air)
+		skin_mat.roughness = 0.8
+		skin_mat.albedo_color = Color(1.0, 0.6, 0.55)     # its pale blotches came through the water as glowing cyan
+		skin_mat.metallic_specular = 0.2
 		skin_mat.clearcoat_enabled = true
-		skin_mat.clearcoat = 0.6
-		skin_mat.clearcoat_roughness = 0.18
+		skin_mat.clearcoat = 0.12
+		skin_mat.clearcoat_roughness = 0.4
+		# under water the light comes from everywhere: a fill in its own colours, so the eye sockets and the side away
+		# from the sun are dark red flesh, not black holes
+		skin_mat.emission_enabled = true
+		skin_mat.emission_texture = skin_mat.albedo_texture
+		skin_mat.emission = Color(1.0, 0.55, 0.5)
+		skin_mat.emission_energy_multiplier = 0.14
 	body.material_override = skin_mat
 	var ey := []
 	for n in ["eye_L", "eye_R"]:
@@ -804,14 +821,18 @@ func _step(dt: float) -> void:
 	var m := murk.v
 	var clar := smoothstep(14.0, 1.5, squid_depth)
 	sun.light_energy = lerpf(1.7, 0.6, m) + 0.3 * clar
-	env_res.ambient_light_energy = lerpf(0.5, 0.18, m)
-	env_res.tonemap_exposure = lerpf(1.1, 0.95, m)
+	env_res.ambient_light_energy = lerpf(0.38, 0.26, m)
+	env_res.tonemap_exposure = lerpf(1.1, 1.05, m)
 	var flinch := smoothstep(0.0, 0.15, flinch_t) * (1.0 - smoothstep(0.6, 3.5, flinch_t))
 	eye_mat.set_shader_parameter("pupil", pupil.v * (1.0 - 0.45 * flinch))
-	eye_mat.set_shader_parameter("lit", 0.25 + sun.light_energy / 1.7)
+	eye_mat.set_shader_parameter("lit", (0.25 + sun.light_energy / 1.7) * 0.7)
 	eye_mat.set_shader_parameter("sun_to", sun.global_transform.basis.z)
 	water_mat.set_shader_parameter("murk", m)
 	water_mat.set_shader_parameter("calm", clar)
+	var any_below := squid.visible
+	for M in pack:
+		any_below = any_below or M.node.visible
+	water_mat.set_shader_parameter("below", 1.0 if any_below else 0.0)
 
 # the swell at a point of the (drifting) water: Vector3(height, slope x, slope z), as water.gdshader displaces it
 func _swell_at(q: Vector2) -> Vector3:
