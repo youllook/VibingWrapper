@@ -312,7 +312,7 @@ float canopyShadow(vec3 w) {
 vec3 shadeBlade(vec3 albedo, vec3 N, vec3 V, float heightPercent, float lodFade, float g, float shade, vec3 world) {
   float wrap = 0.18;                                                          // v2: 0.35 flattened every blade to the same value
   float dotNL = saturate((dot(N, uLightDir) + wrap) / (1.0 + wrap));
-  float cs = mix(canopyShadow(world), 1.0, lodFade * 0.5);                    // far blades: half (they are a few px; the average darkens the field)
+  float cs = mix(canopyShadow(world), 1.0, lodFade * 0.5 + 0.5 * smoothstep(40.0, 70.0, distance(uCam, world)));                    // far blades: half (they are a few px; the average darkens the field)
   vec3 direct = uLightCol * dotNL * shade * cs;
   vec3 H = normalize(uLightDir + V);
   float spec = pow(saturate(dot(N, H)), 36.0) * (0.16 + 0.45 * heightPercent) * (1.0 + 0.4 * max(g, 0.0)) * shade * (1.0 - 0.6 * lodFade);
@@ -431,7 +431,7 @@ void main() {
   {
     vec3 V = normalize(uCam - pos);
     vec3 N = normalize(mix(vec3(0.0, 1.0, 0.0), vn1, 0.25));
-    float ao = mix(0.22, 1.0, heightPercent) * 0.82;                                // matches the near blades' average (their tilted normals catch less light)
+    float ao = mix(mix(0.22, 0.75, lodFadeIn), 1.0, heightPercent) * 0.82;   // (after the loop) fading blades: no dark roots, they melt into the carpet                                // matches the near blades' average (their tilted normals catch less light)
     vColour = finish(shadeBlade(vColour * ao, N, V, heightPercent, lodFade, g, vLight, pos));
   }
 #endif
@@ -502,7 +502,7 @@ void main() {
   carpet = mix(carpet, vec3(0.24, 0.21, 0.05) * 0.62, 0.10 + 0.40 * pp.x + 0.12 * tex);   // 稻田: plots ripen gold-green at their own pace
   carpet *= 0.92 + 0.16 * noise(p * vec2(3.3, 0.6));                            // far rows: streaks running away from us
   carpet = mix(carpet, baseC * 0.42, pp.y * far * 0.8);                          // grassy bunds between plots
-  carpet *= mix(1.0, 0.74 * (0.82 + 0.36 * noise(p * vec2(0.35, 0.07))), smoothstep(35.0, 90.0, dist));
+  carpet *= mix(1.0, 0.98 * (0.82 + 0.36 * noise(p * vec2(0.35, 0.07))), smoothstep(35.0, 90.0, dist));
   // (after the loop) beyond the last blades the crop still has grain: crop rows and specks of gold at pixel scale
   float grain = noise(p * vec2(1.6, 0.10)) * 0.6 + noise(p * vec2(4.5, 0.35)) * 0.4;
   carpet *= mix(1.0, 0.70 + 0.60 * grain, smoothstep(55.0, 80.0, dist));
@@ -553,7 +553,7 @@ float faceRelief(float a, float d, float f, float seed, float sx) {
   float big = fbm2(vec2(a * f * 0.22 + seed * 3.0, d * f * 0.6));
   return clamp(0.5 + slope * 1.1 * sx + (big - 0.5) * 0.7, 0.0, 1.0);
 }
-float ridgeNear(float a) { return -0.010 + 0.028 * fbm2(vec2(a * 2.6 + 2.0, 5.0)) + 0.006 * noise(vec2(a * 15.0, 1.0)); }   // starts below the ground mesh's silhouette: no fogged strip between
+float ridgeNear(float a) { return 0.0006 + 0.0012 * noise(vec2(a * 15.0, 1.0)); }   // (after the loop) the Pingtung plain is flat: no near hill, the groves stand on the far edge of the paddies   // starts below the ground mesh's silhouette: no fogged strip between
 // treeline on the near ridge: rounded crowns of varying height
 float crowns(float a, float freq, float seed) {
   float c = a * freq;
@@ -629,12 +629,16 @@ void main() {
     vec2 pp = paddyPlot(p);
     carpet = mix(carpet, vec3(0.24, 0.21, 0.05) * 0.62, 0.10 + 0.40 * pp.x);
     carpet = mix(carpet, baseC * 0.42, pp.y * 0.8 * smoothstep(1500.0, 300.0, dist));
-    carpet *= 0.74 * (0.82 + 0.36 * noise(p * vec2(0.35, 0.07))) * (0.70 + 0.60 * (noise(p * vec2(1.6, 0.10)) * 0.6 + noise(p * vec2(4.5, 0.35)) * 0.4));
+    carpet *= 1.85 * (0.82 + 0.36 * noise(p * vec2(0.35, 0.07))) * (0.70 + 0.60 * (noise(p * vec2(1.6, 0.10)) * 0.6 + noise(p * vec2(4.5, 0.35)) * 0.4));
     float dotNL = saturate((uLightDir.y + 0.3) / 1.3);
     float shade = lightAt(p);
     float wave = length(windLean(p));
     col = carpet * (uLightCol * dotNL * shade * (1.0 + 0.12 * wave) + mix(uAmbGround, uAmbSky, 1.0));
-    col = fog(col, min(dist, 900.0) * 0.6, dir);   // 稻田 loop 2: the far field meets the hills green, not as a pale grey strip
+    // (after the loop) seen this low, far paddies stack up as horizontal bands — each plot its own shade, a dark bund between
+    float band = floor(dist / 34.0);
+    col *= 0.78 + 0.42 * hashc(vec2(band, 3.0)) - 0.15 * smoothstep(0.80, 0.97, fract(dist / 34.0)) * smoothstep(3000.0, 600.0, dist);
+    col = mix(col, col * vec3(1.15, 1.05, 0.70), step(0.7, hashc(vec2(band, 9.0))) * 0.6);   // a riper, golder plot now and then
+    col = fog(col, min(dist, 600.0) * 0.6, dir);   // 稻田 loop 2: the far field meets the hills green, not as a pale grey strip
   } else {
     col = skyColour(dir);
     float elev = asin(clamp(dir.y, -1.0, 1.0));
@@ -661,7 +665,7 @@ void main() {
     col += uSunCol * (18.0 + 30.0 * uWarm) * smoothstep(0.0135 + 0.006 * uWarm, 0.0085, ang) * uSunUp * (1.0 - uNight) * (1.0 - 0.92 * cov);
     col += uSunCol * exp(-ang * 25.0) * 1.2 * uSunUp * (1.0 - uNight) * cov;
     // horizon haze band
-    col = mix(col, uHazeCol, exp(-max(elev, 0.0) * 55.0) * 0.25);
+    col = mix(col, uHazeCol, exp(-max(elev, 0.0) * 55.0) * 0.25 * step(0.0, elev));
     if (elev < 0.2) {
     // ---- distant hills (aerial perspective) and a treeline ----
     // land is lit by the same key light + sky ambient as the grass (so night goes dark); slopes facing the sun are lighter
@@ -677,21 +681,21 @@ void main() {
     float ravF = fbm3(vec2(a * 22.0, elev * 90.0)), ravM = fbm3(vec2(a * 34.0 + 4.0, elev * 160.0));
     float rm2 = ridgeMid2(a);
     float reF = faceRelief(a, rf - jF - elev, 11.0, 1.7, sx), reM2 = faceRelief(a, rm2 - jM2 - elev, 15.0, 5.3, sx), reM = faceRelief(a, rm - elev, 21.0, 9.1, sx);
-    vec3 hillFar = vec3(0.085, 0.15, 0.23) * (0.62 + 0.38 * saturate(0.5 + 0.6 * sf) + 0.20 * (reF - 0.5)) * landLight;   // loop 1: less blotchy
+    vec3 hillFar = vec3(0.085, 0.15, 0.23) * (0.62 + 0.38 * saturate(0.5 + 0.6 * sf) + 0.10 * (reF - 0.5)) * landLight;   // loop 1: less blotchy
     hillFar *= 1.0 + 0.35 * smoothstep(0.010, 0.0, rf - jF - elev) * uSunUp;                                  // sunlit crest
-    hillFar = mix(hillFar, uHazeCol, mix(0.22, 0.42, smoothstep(0.0, 0.05, rf - jF - elev)));            // hazier toward the foot
+    hillFar = mix(hillFar, uHazeCol, mix(0.30, 0.36, smoothstep(0.0, 0.05, rf - jF - elev)));            // hazier toward the foot
     // the third range: forested, blue-green, between the far and the mid one
     float forestM2 = 0.85 + 0.30 * noise(vec2(a * 300.0, elev * 1500.0));
-    vec3 hillMid2 = vec3(0.075, 0.15, 0.17) * 0.85 * (0.74 + 0.36 * reM2) * mix(1.0, forestM2, 0.3) * landLight;   // loop 1: forested blue-green, ridges without the blotches
+    vec3 hillMid2 = vec3(0.075, 0.15, 0.17) * 0.85 * (0.85 + 0.15 * reM2) * mix(1.0, forestM2, 0.3) * landLight;   // loop 1: forested blue-green, ridges without the blotches
     hillMid2 *= 1.0 + 0.3 * smoothstep(0.008, 0.0, rm2 - jM2 - elev) * uSunUp;
-    hillMid2 = mix(hillMid2, uHazeCol, mix(0.16, 0.32, smoothstep(0.0, 0.05, rm2 - jM2 - elev)));
+    hillMid2 = mix(hillMid2, uHazeCol, mix(0.22, 0.26, smoothstep(0.0, 0.05, rm2 - jM2 - elev)));
     float forestM = 0.80 + 0.40 * noise(vec2(a * 420.0, elev * 2200.0));
-    vec3 hillMid = vec3(0.07, 0.14, 0.11) * 0.72 * (0.55 + 0.40 * saturate(0.5 + 0.6 * sm) + 0.3 * (reM - 0.5) + 0.25) * mix(1.0, forestM, 0.5) * landLight;   // loop 1: the nearest range is green
+    vec3 hillMid = vec3(0.07, 0.14, 0.11) * 0.72 * (0.55 + 0.40 * saturate(0.5 + 0.6 * sm) + 0.15 * (reM - 0.5) + 0.25) * mix(1.0, forestM, 0.5) * landLight;   // loop 1: the nearest range is green
     hillMid *= 1.0 + 0.3 * smoothstep(0.008, 0.0, rm - elev) * uSunUp;
-    hillMid = mix(hillMid, uHazeCol, mix(0.08, 0.20, smoothstep(0.0, 0.04, rm - elev)));
+    hillMid = mix(hillMid, uHazeCol, mix(0.12, 0.15, smoothstep(0.0, 0.04, rm - elev)));
     // the near hill: a patchwork of fields and woods
-    float woods = smoothstep(0.45, 0.6, fbm2(vec2(a * 9.0 + 3.0, elev * 70.0)));
-    vec3 field = mix(vec3(0.085, 0.12, 0.03), vec3(0.13, 0.13, 0.04), noise(vec2(a * 18.0, elev * 120.0))) * (0.88 + 0.24 * noise(vec2(a * 260.0, elev * 2600.0)));   // (after the loop) the plain goes on as paddies up to the groves, not a bare lawn
+    float woods = smoothstep(0.32, 0.5, fbm2(vec2(a * 9.0 + 3.0, elev * 70.0)));   // (after the loop) mostly groves
+    vec3 field = mix(vec3(0.085, 0.12, 0.03), vec3(0.13, 0.13, 0.04), noise(vec2(a * 18.0, elev * 120.0))) * (0.80 + 0.40 * hashc(vec2(floor(elev * 1400.0), 7.0))) * (0.9 + 0.2 * noise(vec2(a * 260.0, elev * 2600.0)));   // plot bands like the plain in front   // (after the loop) the plain goes on as paddies up to the groves, not a bare lawn
     vec3 wood = vec3(0.045, 0.085, 0.030) * (0.8 + 0.5 * noise(vec2(a * 150.0, elev * 1100.0)));
     vec3 hillNear = mix(field, wood, woods) * (0.9 + 0.2 * noise(vec2(a * 60.0, elev * 500.0))) * landLight;
     hillNear = mix(hillNear, uHazeCol, 0.12);   // sharper: less haze on the near hills
