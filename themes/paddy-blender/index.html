@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>稻田・Blender 版</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #6f8fb4; overflow: hidden; }
+  #poster, #c, #v { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  #v { opacity: 0; pointer-events: none; }          /* decoded into the WebGL canvas; shown only as fallback */
+  body.nogl #v { opacity: 1; }
+  body.nogl #c { display: none; }
+  #dbg { position: fixed; left: 8px; bottom: 8px; font: 12px monospace; color: #fff; background: #0008; padding: 4px 6px; display: none; }
+  body.debug #dbg { display: block; }
+</style>
+</head>
+<body>
+<!-- Offline Blender render: a seamless 6 s wind loop (Cycles; real Chishang DTM + Poly Haven sky + modelled rice).
+     At run time the video is graded in a shader: sky and land separately (skymask.png from the same camera),
+     plus drifting cloud shadows projected on the ground plane. Claude states change the grade, the shadows and
+     the playback speed (wind). Scene source: E:\tmp\paddy-offline\scripts\scene.py (author's machine). -->
+<img id="poster" src="poster.jpg" alt="">
+<video id="v" src="loop.mp4" muted loop playsinline autoplay preload="auto"></video>
+<canvas id="c"></canvas>
+<div id="dbg"></div>
+<script>
+'use strict';
+const CONFIG = {
+  polling: true, fade: 3.0, fpsCap: 30,
+  clockHours: /[?&]day=1/.test(location.search) ? 10.5 : /[?&]night=1/.test(location.search) ? 22 : null,
+  // camera of the render (for projecting cloud shadows onto the field)
+  hfov: 68, pitch: 7.5, camH: 1.75,
+};
+// rate: playback (wind) · sat/bri/con: land grade · skySat/skyBri: sky grade · grey: overcast sky/land
+// dark: storm darkening from the top · cool/warm: colour temperature · shade: cloud-shadow cover · drift: shadow speed
+const STATES = {
+  clear:    { rate: 1.00, sat: 1.28, bri: 1.05, con: 1.06, skySat: 1.25, skyBri: 1.00, grey: 0.00, dark: 0.00, cool: 0.00, warm: 0.00, shade: 0.34, drift: 1.0 },
+  overcast: { rate: 0.85, sat: 1.02, bri: 0.97, con: 0.90, skySat: 0.45, skyBri: 1.08, grey: 0.65, dark: 0.00, cool: 0.25, warm: 0.00, shade: 0.70, drift: 0.8 },
+  storm:    { rate: 1.75, sat: 1.05, bri: 0.86, con: 1.14, skySat: 0.70, skyBri: 0.92, grey: 0.35, dark: 0.75, cool: 0.80, warm: 0.00, shade: 0.62, drift: 3.2 },
+  clearing: { rate: 1.00, sat: 1.30, bri: 1.06, con: 1.06, skySat: 1.20, skyBri: 1.03, grey: 0.00, dark: 0.00, cool: 0.00, warm: 1.00, shade: 0.20, drift: 0.7 },
+  waiting:  { rate: 0.45, sat: 1.30, bri: 1.14, con: 1.00, skySat: 1.50, skyBri: 1.06, grey: 0.00, dark: 0.00, cool: 0.10, warm: 0.00, shade: 0.00, drift: 0.35 },
+};
+const KEYS_ = Object.keys(STATES.clear);
+const PARAMS = STATES;
+const $ = id => document.getElementById(id);
+const v = $('v'), cv = $('c'), dbg = $('dbg');
+let target = 'clear', cur = { ...STATES.clear }, from = null, t0 = 0;
+function requestState(s) { if (!STATES[s] || s === target) return; from = { ...cur }; target = s; t0 = performance.now(); }
+function applyState(s) { if (!STATES[s]) return; target = s; from = null; cur = { ...STATES[s] }; }
+
+function nightAmount() {
+  let h;
+  if (CONFIG.clockHours != null) h = CONFIG.clockHours;
+  else { const d = new Date(); h = d.getHours() + d.getMinutes() / 60; }
+  return Math.max(Math.min(Math.max((h - 17.5) / 1.5, 0), 1), Math.min(Math.max((6.5 - h) / 1.0, 0), 1));
+}
+
+/* ------------------------------------------------ WebGL ------------------------------------------------ */
+const gl = cv.getContext('webgl', { alpha: false, antialias: false, premultipliedAlpha: false, preserveDrawingBuffer: /[?&]shot=1/.test(location.search) });
+const VS = `attribute vec2 p; varying vec2 uv; void main(){ uv = p * 0.5 + 0.5; gl_Position = vec4(p, 0., 1.); }`;
+const FS = `precision highp float;
+varying vec2 uv;
+uniform sampler2D vid, sky;
+uniform vec2 cover;           // uv scale for object-fit: cover
+uniform float t, tanH, tanV, pitch, camH;
+uniform float sat, bri, con, skySat, skyBri, grey, dark, cool, warm, shade, drift, night;
+float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+  return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
+float fbm(vec2 p){ float s = 0., a = .5; for (int i = 0; i < 5; i++) { s += a * vn(p); p = p * 2.03 + 17.1; a *= .5; } return s; }
+vec3 satur(vec3 c, float s){ float l = dot(c, vec3(.2126, .7152, .0722)); return mix(vec3(l), c, s); }
+void main(){
+  vec2 q = (uv - .5) * cover + .5;                       // video uv (cover crop)
+  vec3 c = texture2D(vid, vec2(q.x, 1. - q.y)).rgb;
+  float sk = texture2D(sky, vec2(q.x, 1. - q.y)).r;     // 1 = sky
+  float lum = dot(c, vec3(.2126, .7152, .0722));
+
+  // ---------- sky: deepen the blue but keep clouds white ----------
+  vec3 s = c;
+  float cloud = smoothstep(.55, .9, lum) * (1. - smoothstep(.06, .16, max(s.b - s.r, 0.)));
+  float blue = smoothstep(.02, .12, s.b - s.r) * (1. - cloud);
+  s.g = mix(s.g, s.g * .9 + s.r * .06, blue);            // pull cyan back toward clean blue
+  s = satur(s, mix(skySat, 1., cloud));
+  s = mix(s, vec3(dot(s, vec3(.3333))) * 1.04, cloud * .85);   // clouds: neutral bright white
+  s *= skyBri;
+  float sl = dot(s, vec3(.3333));
+  s = mix(s, vec3(sl * .92 + .08) * vec3(.97, .99, 1.03), grey);           // overcast: pale grey sky
+  float stormV = mix(1., .42 + .58 * smoothstep(1.05, .2, q.y), dark);     // storm: heavy from the top
+  s *= stormV; s = mix(s, s * vec3(.82, .9, 1.08), dark * .8);
+
+  // ---------- land ----------
+  vec3 g = c * bri;
+  g = satur(g, sat);
+  g = (g - .5) * con + .5;
+  // cloud shadows on the ground plane, drifting with the wind
+  vec2 n = (q - .5) * 2.; float px = n.x * tanH, py = n.y * tanV;
+  float cp = cos(pitch), sp = sin(pitch);
+  float dy = py * cp - sp, fw = cp + py * sp;
+  vec2 gp; float far = 0.;
+  if (dy < -1e-4) { float k = camH / -dy; gp = vec2(px * k, min(fw * k, 900.)); far = smoothstep(150., 700., gp.y); }
+  else { gp = vec2(px * 900., 900. + (q.y - .67) * 2600.); far = 1.; }   // hills: a tilted far plane
+  vec2 w = vec2(-.55, .83) * t * 3.2 * drift;
+  float f = fbm((gp + w) / mix(70., 420., far)) * .75 + fbm((gp + w * 1.3) / mix(24., 160., far)) * .25;
+  float cover_ = mix(.64, .34, shade);
+  float hz = dy < -1e-4 ? smoothstep(-.012, -.045, dy) : 1.;                 // fade bands right at the horizon
+  float sh = smoothstep(cover_, cover_ + mix(.10, .22, far), f) * min(shade * 1.5, 1.) * mix(1., .55, far) * hz;
+  g *= mix(vec3(1.), mix(vec3(.55, .61, .72), vec3(.74, .79, .86), far), sh);
+  // colour temperature
+  float gLum = dot(g, vec3(.2126, .7152, .0722));
+  g = mix(g, g * vec3(.86, .94, 1.08), cool);
+  g += warm * vec3(.22, .12, -.02) * smoothstep(.3, .7, gLum) * (1. - sh);             // warm only where lit
+  g = mix(g, g * vec3(.9, .92, 1.04), warm * (1. - smoothstep(.1, .35, gLum)) * .6);  // and cooler shadows
+  g = mix(g, mix(vec3(gLum), g, .55) * vec3(.93, .97, 1.02) * .9, grey);     // overcast: land goes soft and grey-green too
+  g *= mix(1., stormV * .85, dark * (dy < -1e-4 ? .55 : 1.));            // storm: land under the same sky
+  vec2 sun = vec2(1.05, .95);
+  float glow = exp(-length((q - sun) * vec2(1., 1.7)) * 4.5);
+  s += warm * glow * vec3(.26, .16, .04);
+  s += warm * cloud * smoothstep(.7, .95, sl) * vec3(.08, .04, -.03);    // gilded cloud tops only
+
+  vec3 o = mix(g, s, sk);
+  o *= mix(vec3(1.), vec3(.33, .38, .55), night);
+  gl_FragColor = vec4(clamp(o, 0., 1.), 1.);
+}`;
+let prog, U = {}, texV, texS, ok = !!gl;
+function sh(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw gl.getShaderInfoLog(s); return s; }
+try {
+  prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw gl.getProgramInfoLog(prog);
+  gl.useProgram(prog);
+  const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  for (const n of ['vid', 'sky', 'cover', 't', 'tanH', 'tanV', 'pitch', 'camH', 'night', ...KEYS_.filter(k => k !== 'rate')]) U[n] = gl.getUniformLocation(prog, n);
+  const mk = unit => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; };
+  texV = mk(0); texS = mk(1);
+  gl.uniform1i(U.vid, 0); gl.uniform1i(U.sky, 1);
+  const img = new Image(); img.onload = () => { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texS); gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, gl.LUMINANCE, gl.UNSIGNED_BYTE, img); skyReady = true; };
+  img.src = 'skymask.png';
+} catch (e) { console.warn('paddy-blender: WebGL off', e); ok = false; }
+let skyReady = false, vidReady = false;
+if (!ok) document.body.classList.add('nogl');
+
+function resize() {
+  const dpr = Math.min(devicePixelRatio || 1, 1);   // video is 1080p; no need to go above CSS pixels
+  cv.width = Math.round(innerWidth * dpr); cv.height = Math.round(innerHeight * dpr);
+  if (ok) gl.viewport(0, 0, cv.width, cv.height);
+}
+addEventListener('resize', resize); resize();
+
+let raf = 0, paused = false, last = 0, clock = 0, prevNow = 0;
+function frame(now) {
+  raf = requestAnimationFrame(frame);
+  if (now - last < 1000 / CONFIG.fpsCap - 2) return;
+  const dt = Math.min((now - (prevNow || now)) / 1000, .1); prevNow = now; last = now;
+  if (from) {
+    const k = Math.min((now - t0) / (CONFIG.fade * 1000), 1), e = k * k * (3 - 2 * k), to = STATES[target];
+    for (const key of KEYS_) cur[key] = from[key] + (to[key] - from[key]) * e;
+    if (k >= 1) from = null;
+  }
+  if (Math.abs(v.playbackRate - cur.rate) > .01) v.playbackRate = cur.rate;
+  clock += dt;
+  if (!ok) { v.style.filter = `saturate(${cur.sat}) brightness(${cur.bri}) contrast(${cur.con})`; return; }
+  if (v.readyState >= 2) {
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texV);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, v); vidReady = true;
+  }
+  if (!vidReady || !skyReady) return;
+  const va = 1920 / 1080, sa = cv.width / cv.height;
+  gl.uniform2f(U.cover, sa > va ? 1 : sa / va, sa > va ? va / sa : 1);
+  gl.uniform1f(U.t, clock);
+  gl.uniform1f(U.tanH, Math.tan(CONFIG.hfov * Math.PI / 360));
+  gl.uniform1f(U.tanV, Math.tan(CONFIG.hfov * Math.PI / 360) * 1080 / 1920);
+  gl.uniform1f(U.pitch, CONFIG.pitch * Math.PI / 180); gl.uniform1f(U.camH, CONFIG.camH);
+  gl.uniform1f(U.night, nightAmount() * .85);
+  for (const key of KEYS_) if (U[key]) gl.uniform1f(U[key], cur[key]);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  dbg.textContent = `${target}  rate ${cur.rate.toFixed(2)}  shade ${cur.shade.toFixed(2)}`;
+}
+function setPaused(on) {
+  paused = on;
+  if (on) { v.pause(); cancelAnimationFrame(raf); raf = 0; }
+  else { v.play().catch(() => {}); if (!raf) { prevNow = 0; raf = requestAnimationFrame(frame); } }
+}
+let hostPaused = false;
+window.wpPause = on => { hostPaused = !!on; setPaused(hostPaused || document.hidden); };
+document.addEventListener('visibilitychange', () => setPaused(hostPaused || document.hidden));
+v.addEventListener('error', () => { cv.style.display = 'none'; v.style.display = 'none'; });   // no HEVC decoder → poster
+setPaused(false);
+
+async function poll() {
+  if (!CONFIG.polling) return;
+  try { const r = await fetch('state.json?t=' + Date.now(), { cache: 'no-store' }); if (r.ok) requestState((await r.json()).state); } catch { }
+}
+setInterval(poll, 1000); poll();
+
+const KEYS = { 1: 'clear', 2: 'overcast', 3: 'storm', 4: 'clearing', 5: 'waiting' };
+addEventListener('keydown', e => { if (KEYS[e.key]) requestState(KEYS[e.key]); if (e.key === 'd') document.body.classList.toggle('debug'); });
+// test hook: seek the loop to t seconds and draw one frame now (works while the page is in the background)
+async function shot(sec = 2.5) {
+  v.pause(); v.currentTime = sec; await new Promise(r => v.addEventListener('seeked', r, { once: true }));
+  last = 0; frame(performance.now() + 1000);
+}
+window.theme = { requestState, applyState, shot, STATES, PARAMS, CONFIG, get state() { return target; } };
+</script>
+</body>
+</html>

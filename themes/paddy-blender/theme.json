@@ -1,0 +1,11 @@
+{
+  "name": "稻田・Blender 版",
+  "name_en": "Rice Paddy · Blender",
+  "order": 52,
+  "entry": "index.html",
+  "enabled": true,
+  "bundled": false,
+  "description": "在 Blender 離線算好的稻田風吹循環（池上真實地形、實拍天空、建模稻叢）；執行時只播影片，Claude 狀態改變風速與色調。",
+  "description_en": "A rice-paddy wind loop rendered offline in Blender (real Chishang terrain, photographed sky, modelled rice); at run time only the video plays, and Claude's state changes wind speed and colour grade.",
+  "tags": ["鄉村", "山", "風格實驗"]
+}
