@@ -4,6 +4,7 @@
 //   post.setSize(w, h);  …  renderer.setRenderTarget(post.target); renderer.render(scene, camera); post.render(t);
 // 流程：亮部擷取 → 多層光暈 → 曝光 → 色調對應（none／aces／agx／neutral）→ sRGB → LUT（選配）
 //      → 飽和／對比 → 冷暗部、暖亮部 → 暗角 → 底片顆粒 → 抖動（消色階）
+// lens＝鏡頭自然暗角（cos⁴ 光學衰減，在色調對應前的線性光上做：中間亮處不受影響、四角柔和壓暗）
 // 預設參數＝完全不改畫面（跟直接畫到螢幕一樣），每一項都要主題自己打開。
 // 主題包只打包 themes/<id>/，所以各主題用的是複製一份（檔頭註明來源），改這裡要同步過去。
 import * as THREE from 'three';
@@ -24,6 +25,7 @@ export const POST_DEFAULTS = {
   sat: 1, contrast: 1,                // 飽和、對比（sRGB 上做）
   warm: 0, cool: 0,                   // 亮部偏暖、暗部偏冷
   vignette: 0, grain: 0,              // 暗角、底片顆粒
+  lens: 0,                            // 鏡頭自然暗角強度（0.4–0.8 有電影感）
   dither: 1,                          // 抖動：消掉 8 位元輸出的色階（幾乎不花效能，預設開）
   lut: null, lutMix: 1,               // LUT：32³ 色表攤平成 1024×32 PNG 的網址；lutMix 0–1
 };
@@ -50,7 +52,7 @@ export function createPost(renderer, P = {}) {
       gl_FragColor = vec4(c / 12. + texture2D(base, vUv).rgb, 1.); }`, { t: { value: null }, base: { value: null }, px: { value: new THREE.Vector2() } });
 
   const compP = pass(`uniform sampler2D tScene, tBloom, tLut;
-    uniform float exposure, bloom, sat, contrast, vignette, grain, warm, cool, dither, lutMix, time; uniform int tone; uniform bool useBloom, useLut; uniform vec2 res;
+    uniform float exposure, bloom, sat, contrast, vignette, grain, warm, cool, dither, lutMix, time, lens; uniform int tone; uniform bool useBloom, useLut; uniform vec2 res;
     varying vec2 vUv;
     vec3 aces(vec3 x){ return clamp(x * (2.51 * x + .03) / (x * (2.43 * x + .59) + .14), 0., 1.); }
     // AgX（Troy Sobotka；常見的多項式近似版）
@@ -74,6 +76,7 @@ export function createPost(renderer, P = {}) {
       vec3 c = texture2D(tScene, vUv).rgb;
       if (any(isnan(c)) || any(isinf(c))) c = vec3(0.);
       if (useBloom) c += texture2D(tBloom, vUv).rgb * bloom;
+      if (lens > 0.) { vec2 lq = (vUv - .5) * vec2(res.x / res.y, 1.); float lf = 1. + lens * dot(lq, lq) * 1.6; c /= lf * lf; }
       c *= exposure;
       if (tone == 1) c = aces(c); else if (tone == 2) c = agx(c); else if (tone == 3) c = neutral(c); else c = clamp(c, 0., 1.);
       c = toSRGB(c);
@@ -89,7 +92,7 @@ export function createPost(renderer, P = {}) {
       c += (hash(vUv * res + 17.17) + hash(vUv * res + 3.7) - 1.) * dither / 255.;   // 三角分布抖動，正負各約 1 階
       gl_FragColor = vec4(clamp(c, 0., 1.), 1.);
     }`, { tScene: { value: null }, tBloom: { value: null }, tLut: { value: null }, exposure: { value: 1 }, bloom: { value: 0 }, sat: { value: 1 }, contrast: { value: 1 },
-    vignette: { value: 0 }, grain: { value: 0 }, warm: { value: 0 }, cool: { value: 0 }, dither: { value: 1 }, lutMix: { value: 1 }, time: { value: 0 },
+    vignette: { value: 0 }, grain: { value: 0 }, warm: { value: 0 }, cool: { value: 0 }, dither: { value: 1 }, lutMix: { value: 1 }, time: { value: 0 }, lens: { value: 0 },
     tone: { value: 0 }, useBloom: { value: false }, useLut: { value: false }, res: { value: new THREE.Vector2() } });
 
   let lutTex = null, lutUrl = null;
@@ -130,7 +133,7 @@ export function createPost(renderer, P = {}) {
     u.useBloom.value = useBloom;
     u.tScene.value = target.texture;
     u.useLut.value = !!lutTex && prm.lutMix > 0; u.tLut.value = lutTex;
-    for (const k of ['exposure', 'bloom', 'sat', 'contrast', 'vignette', 'grain', 'warm', 'cool', 'dither', 'lutMix']) u[k].value = prm[k];
+    for (const k of ['exposure', 'bloom', 'sat', 'contrast', 'vignette', 'grain', 'warm', 'cool', 'dither', 'lutMix', 'lens']) u[k].value = prm[k];
     u.tone.value = TONE[prm.tone] ?? 0;
     u.time.value = t % 100;
     draw(compP, out);
