@@ -1,0 +1,12 @@
+{
+  "name": "落羽松水岸",
+  "name_en": "Cypress Shore",
+  "order": 66,
+  "entry": "index.html",
+  "enabled": false,
+  "bundled": false,
+  "description": "沿著水邊一排排落羽松慢慢往前走，太陽從羽毛般的樹冠縫裡透下來，樹影倒映在水面。季節跟著 Claude：待命是嫩綠的春天、忙起來是深綠的夏天、收尾時轉成橘紅、停下來就落光葉子、飄起雪。",
+  "description_en": "A slow walk along rows of bald cypress by the water, sun filtering through feathery crowns and reflections on the lake. Seasons follow Claude: fresh spring green when idle, deep summer green when busy, rust-red while finishing, bare branches and snow when it stops.",
+  "tags": ["鄉村", "台灣", "無限系列"],
+  "preview": "preview.jpg"
+}
