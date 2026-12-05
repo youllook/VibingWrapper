@@ -72,12 +72,12 @@ function seasonNow() {
 // ── 狀態 ──
 // speed 腳步 m/s、sun 日光強度、sunC 日光色、haze 霧密度、patch 霧斑濃淡、wind 風、dust 灰塵量、amb 天光、skyC 天色
 const STATES = {
-  idle:      { speed: 1.0, sun: 9,   sunC: '#fff1dc', haze: 0.014, patch: 0.5, wind: 0.35, dust: 1.0, amb: 1.0, skyC: '#b4cfcc' },
-  thinking:  { speed: 0.4, sun: 6,   sunC: '#ffeedd', haze: 0.024, patch: 0.7, wind: 0.2,  dust: 0.7, amb: 1.05, skyC: '#d2d8d4' },
-  working:   { speed: 1.8, sun: 11,  sunC: '#fff4e2', haze: 0.015, patch: 0.45, wind: 1.0, dust: 1.6, amb: 1.0, skyC: '#cddbd8' },
-  finishing: { speed: 0.8, sun: 10,  sunC: '#ffd9a0', haze: 0.016, patch: 0.5, wind: 0.4,  dust: 1.2, amb: 0.9, skyC: '#e2d6c0' },
-  waiting:   { speed: 0.0, sun: 9,   sunC: '#fff1dc', haze: 0.014, patch: 0.5, wind: 0.0,  dust: 1.0, amb: 1.0, skyC: '#b4cfcc' },
-  absent:    { speed: 0.5, sun: 2.2, sunC: '#9fb4e0', haze: 0.018, patch: 0.5, wind: 0.2,  dust: 0.5, amb: 0.35, skyC: '#3a4660' },
+  idle:      { speed: 0.45, sun: 9,   sunC: '#fff1dc', haze: 0.014, patch: 0.5, wind: 0.35, dust: 1.0, amb: 1.0, skyC: '#b4cfcc' },
+  thinking:  { speed: 0.28, sun: 6,   sunC: '#ffeedd', haze: 0.024, patch: 0.7, wind: 0.2,  dust: 0.7, amb: 1.05, skyC: '#d2d8d4' },
+  working:   { speed: 0.7, sun: 11,  sunC: '#fff4e2', haze: 0.015, patch: 0.45, wind: 1.0, dust: 1.6, amb: 1.0, skyC: '#cddbd8' },
+  finishing: { speed: 0.4, sun: 10,  sunC: '#ffd9a0', haze: 0.016, patch: 0.5, wind: 0.4,  dust: 1.2, amb: 0.9, skyC: '#e2d6c0' },
+  waiting:   { speed: 0.12, sun: 9,   sunC: '#fff1dc', haze: 0.014, patch: 0.5, wind: 0.0,  dust: 1.0, amb: 1.0, skyC: '#b4cfcc' },
+  absent:    { speed: 0.22, sun: 2.2, sunC: '#9fb4e0', haze: 0.018, patch: 0.5, wind: 0.2,  dust: 0.5, amb: 0.35, skyC: '#3a4660' },
 };
 const NIGHT = { sun: 1.6, sunC: '#a9bde6', amb: 0.22, skyC: '#1e2838' };
 const SKY2STATE = { clear: 'idle', overcast: 'thinking', storm: 'working', clearing: 'finishing', waiting: 'waiting' };
@@ -620,7 +620,7 @@ function step(now, dt) {
       cur[key].lerp(tmpC, k);
     } else {
       let v = tgt[key]; if (night && stateName !== 'absent' && NIGHT[key] != null) v = v + (NIGHT[key] - v) * night;
-      cur[key] += (v - cur[key]) * k;
+      cur[key] += (v - cur[key]) * (key === 'speed' ? 1 - Math.exp(-dt / 7) : k);   // 腳步慢慢加減速
     }
   }
   const S = SEASONS[season], ks = 1 - Math.exp(-dt / (BY === 'event' ? 4 : 8));
@@ -639,12 +639,11 @@ function step(now, dt) {
 
   // 鏡頭：沿小路往前走，微微抬頭看太陽，每 18 m 跳回（畫面一樣）
   const z = -(walk % STRIP);
-  const bob = Math.sin(walk * Math.PI) * 0.025 * Math.min(1, cur.speed);
+  const bob = Math.sin(walk * Math.PI * 0.8) * 0.01 * Math.min(1, cur.speed * 1.5);   // 很輕的步伐起伏
   camera.position.set(-0.4 + Math.sin(clk * 0.07) * 0.25, 1.65 + bob, z);
-  // 春夏秋：微仰、偏右看水；冬天（積雪）抬高鏡頭避開地面，跟著換季平滑轉過去
-  const wk = seas.snowG;
-  const pitch = (num('pitch', 13) + (num('wpitch', 27) - num('pitch', 13)) * wk) * Math.PI / 180 + Math.sin(clk * 0.11) * 0.012;
-  const yaw = -(num('yaw', 7) + (num('wyaw', 10) - num('yaw', 7)) * wk) * Math.PI / 180 + Math.sin(clk * 0.05) * 0.03;
+  // 四季都仰 27°、偏右 10°：看樹幹和樹冠，不拍地面（用戶定 2026-12-05）
+  const pitch = num('pitch', 27) * Math.PI / 180 + Math.sin(clk * 0.11) * 0.012;
+  const yaw = -num('yaw', 10) * Math.PI / 180 + Math.sin(clk * 0.05) * 0.03;
   camera.rotation.set(pitch, yaw, Math.sin(clk * 0.08) * 0.006, 'YXZ');
   camera.updateMatrixWorld();
   sky.position.copy(camera.position); camPosU.copy(camera.position);
