@@ -43,7 +43,7 @@ const L = new THREE.Vector3(Math.sin(SUN_AZ) * Math.cos(SUN_EL), Math.sin(SUN_EL
 const SEASONS = {
   //           葉量   秋色  葉色（夏綠）                 逆光色              灰塵→雪
   spring: { leaf: 0.85, aut: 0.0, col: [0.4, 0.68, 0.12], trans: [0.6, 0.85, 0.25], snow: 0, snowG: 0,
-            sunK: 0.95, sunT: [1, 1, 0.95], sunTm: 0.3, skyT: [0.6, 0.76, 0.95], skyTm: 0.7, skyK: 1.0, ambK: 1.15, hazeK: 0.7, shaftK: 0.32 },
+            sunK: 0.95, sunT: [1, 1, 0.95], sunTm: 0.3, skyT: [0.6, 0.76, 0.95], skyTm: 0.7, skyK: 0.88, ambK: 1.05, hazeK: 0.7, shaftK: 0.32 },
   summer: { leaf: 1.0, aut: 0.0, col: [0.11, 0.28, 0.08], trans: [0.28, 0.58, 0.1], snow: 0, snowG: 0,
             sunK: 1.6, sunT: [1, 0.88, 0.66], sunTm: 0.4, skyT: [0.48, 0.66, 0.95], skyTm: 0.75, skyK: 0.95, ambK: 0.9, hazeK: 0.5, shaftK: 0.5 },
   autumn: { leaf: 0.9, aut: 1.0, col: [0.13, 0.36, 0.14], trans: [0.5, 0.82, 0.22], snow: 0, snowG: 0,
@@ -184,9 +184,9 @@ const barkMat = new THREE.ShaderMaterial({
       vec2 nh = normalize(n.xz + 1e-4), lh = normalize(uL.xz);
       float side = .42 + .58 * max(dot(nh, lh), -.2);
       vec3 V = normalize(cameraPos - vW);
-      float rim = pow(1. - max(dot(normalize(vN), V), 0.), 6.) * pow(max(dot(-V, uL), 0.), 2.);
-      vec3 c = alb * (uSunC * nl * vis + (ambW * sky * .9 + vec3(.55, .36, .22) * length(uAmb) * bounce * .6) * side)
-             + alb * vec3(1., .7, .45) * uSunC * rim * sunVis1(vW + normalize(vN) * .3) * .9;   // 只在剪影邊、有日照時
+      float rim = smoothstep(.82, .97, 1. - abs(dot(normalize(vN), V))) * pow(max(dot(-V, uL), 0.), 4.);   // 只有剪影邊一條細亮線
+      vec3 c = alb * (uSunC * nl * vis + (ambW * sky * .55 + vec3(.55, .36, .22) * length(uAmb) * bounce * .3) * side)   // 逆光：朝鏡頭那面要暗下來
+             + alb * vec3(1., .7, .45) * uSunC * rim * sunVis1(vW + normalize(vN) * .3) * .25;   // 只在剪影邊、有日照時
       gl_FragColor = vec4(c, 1.);
     }`,
 });
@@ -618,7 +618,7 @@ const SHAFT = num('shaft', 1.7);
 
 // ── 後製 ──
 const POST_ON = Q.get('post') !== '0';
-const post = createPost(renderer, { tone: 'aces', exposure: 0.7, bloom: 0.24, threshold: 1.6, warm: 0.05, cool: 0.2, lens: num('lens', 0.6), vignette: 0.18, grain: 0.012, sat: 1.05, contrast: 1.08 });
+const post = createPost(renderer, { tone: 'aces', exposure: num('exposure', 0.5), bloom: 0.24, threshold: 1.6, warm: 0.05, cool: 0.2, lens: num('lens', 0.6), vignette: 0.18, grain: 0.012, sat: 1.05, contrast: 1.08 });
 
 // ── 尺寸 ──
 let W = 1, H = 1;
