@@ -38,6 +38,7 @@ export const U = {
   uSun: V3(), uSunCol: V3(), uAmbCol: V3(), uFogCol: V3(), uFogSun: V3(),
   uFogDen: F(0.0007), uMist: F(0.3), uNoise: { value: null }, uLeaf: { value: null }, uTreeGate: { value: null }, uStamp: { value: null }, uKomo: F(1),
   uTexRoad: { value: null }, uTexWall: { value: null }, uTexRock: { value: null }, uTexGrass: { value: null },
+  uVegMap: { value: null }, uVegRect: { value: new THREE.Vector4(0, 0, 1, 1) }, uVegGround: { value: new THREE.Vector3(0, 0.5, 1) },   // veg 的地面染色（lib/veg 的 VEG_GROUND_GLSL；vegside.js 好了才把強度打開）
 };
 
 // 手繪貼圖（Codex 照目標圖的筆觸畫的可拼接方磚，textures/*.webp）：柏油、岩層、擋土牆、草地

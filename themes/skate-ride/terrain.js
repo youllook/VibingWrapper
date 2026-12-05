@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from './vendor/utils/BufferGeometryUtils.js';
 import { U, P, RAIL, WALL, RW, TERRAIN_GLSL, KOMO_GLSL, LIGHT_GLSL, roadC2, roadC1 } from './common.js';
+import { VEG_GROUND_GLSL } from './lib/veg/veg.js';
 
 const rnd = (() => { let x = 987654321; return () => ((x = (x * 1664525 + 1013904223) >>> 0) / 4294967296); })();
 const ROWS = 340, Z_BACK = 0.22, Z_FAR = 1400;
@@ -41,6 +42,7 @@ export function makeTerrain() {
       ${TERRAIN_GLSL}
       ${KOMO_GLSL}
       uniform float uShadow, uWet; uniform vec4 uSk; uniform vec2 uSkDir;
+      ${VEG_GROUND_GLSL}
       varying vec3 vW, vN; varying float vA;
       float seg(vec2 p, vec2 a, vec2 b){ vec2 pa=p-a, ba=b-a; return length(pa - ba*clamp(dot(pa,ba)/max(dot(ba,ba),1e-5),0.,1.)); }
       float canopy(vec2 p){ return texture2D(uNoise, p/48.).a*0.65 + texture2D(uNoise, p/12.).r*0.35; }
@@ -125,6 +127,8 @@ export function makeTerrain() {
           alb = mix(grass, rock, rk);
           alb *= mix(1., 0.45, smoothstep(-SEA + 2.6, -SEA + 0.6, vW.y));
         }
+        // veg 的地面染色（lib/veg 的 vegGround）：叢下換成壓暗的植被平均色，蓋住裸土與亮綠色塊；座標＝路的座標系 (a, −s)
+        if (!(a < 0. && -a > WALL - 0.02 && -a < WALL + 0.13 && vW.y > roadY(vW.z) + 0.06)) alb = vegGround(alb, vec2(a, -s));   // 牆面不染
         // 影子：護欄（橫樑＋每 4 公尺一根柱）、滑板手
         vec2 L = -uSun.xz/max(uSun.y, 0.16);
         if (abs(a) < WALL) {
@@ -305,64 +309,3 @@ export function makeRoadside() {
   return out;
 }
 
-// ── 路邊的草：護欄腳下、崖頂、擋土牆頂與牆腳。一池草葉每 96 公尺循環一次（96 整除 P，草釘在 station 上）──
-export function makeGrass(small) {
-  const L = 96, tail = 10, count = small ? 26000 : 56000;
-  const g = new THREE.InstancedBufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, 0, 0, 1, 0, 0, -0.62, 0.5, 0, 0.62, 0.5, 0, 0, 1, 0]), 3));
-  g.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4]);
-  const a = new Float32Array(count * 4), b = new Float32Array(count * 4);
-  for (let i = 0; i < count;) {
-    // 一叢：共用位置、朝向、色調、高度，葉片在半徑內散開
-    const r = rnd(); let lat, h, rad;
-    if (r < 0.40) { lat = 3.5 + Math.pow(rnd(), 0.8) * 3.2; h = 0.12 + rnd() * 0.22 + (lat > 4.3 ? 0.14 : 0); rad = 0.10; }           // 護欄腳下到崖頂
-    else if (r < 0.86) { lat = -(WALL + 0.13 + Math.pow(rnd(), 1.4) * 5.5); h = 0.4 + rnd() * 0.5; rad = 0.2; }     // 牆頂
-    else { lat = -(WALL - 0.03 - Math.pow(rnd(), 2) * 0.5); h = 0.16 + rnd() * 0.22; rad = 0.08; }                // 牆腳
-    const S0 = rnd() * L, rot = rnd() * 6.283, tint = rnd(), warm = rnd(), n = 5 + Math.floor(rnd() * 7), plume = lat < -WALL && rnd() < 0.10;
-    for (let j = 0; j < n && i < count; j++, i++) {
-      const pl = plume && j < 2;                                                 // 芒花：比草高一截、頂端一穗米白
-      const la = lat + (rnd() - 0.5) * 2 * rad; a.set([(S0 + (rnd() - 0.5) * 2 * rad + L) % L, lat < -WALL ? Math.min(la, -(WALL + 0.13)) : lat > 0 ? Math.max(la, 3.42) : Math.max(Math.min(la, -(WALL - 0.55)), -(WALL - 0.02)), rot + (rnd() - 0.5) * 0.9, h * (0.6 + rnd() * 0.6) * (pl ? 2.3 : 1)], i * 4);
-      b.set([rnd(), pl ? 2 : rnd() * 0.99, warm, tint], i * 4);
-    }
-  }
-  g.setAttribute('iA', new THREE.InstancedBufferAttribute(a, 4)); g.setAttribute('iB', new THREE.InstancedBufferAttribute(b, 4)); g.instanceCount = count;
-  const mat = new THREE.ShaderMaterial({
-    side: THREE.DoubleSide, uniforms: Object.assign({}, U),
-    vertexShader: /* glsl */`
-      ${LIGHT_GLSL}
-      ${TERRAIN_GLSL}
-      attribute vec4 iA, iB;
-      varying vec3 vCol, vW;
-      void main(){
-        float z = mod(uD - iA.x + ${L - tail}., ${L}.) - ${L - tail}.;
-        vec3 p = mapPos(iA.y, z);
-        vec2 gp = vec2(iA.y, uD - z);
-        float gust = texture2D(uNoise, vec2(gp.x*0.03 - uTime*uWind*0.06, gp.y/120. + uTime*0.013)).a;
-        float plume = step(1.5, iB.y), flower = step(0.965, iB.y)*(1. - plume), t = position.y, side = position.x, tt = t;
-        if (flower > 0.5) { if (t > 0.4 && t < 0.6) { tt = 0.86; side *= 2.2; } if (t < 0.4) side *= 0.4; }
-        if (plume > 0.5) { if (t > 0.4 && t < 0.6) { tt = 0.72; side *= 2.6; } if (t < 0.4) side *= 0.35; }
-        float hgt = iA.w*smoothstep(0., 9., z + ${L - tail}.)*(1. + flower*0.25), wid = 0.011 + 0.013*iB.x;
-        float sway = (0.10 + 0.7*gust)*uWind + sin(uTime*(2.2 + iB.z*2.5) + iB.z*40. + iA.x*0.6)*0.08*(0.4 + uWind);
-        p.xz += vec2(cos(iA.z), sin(iA.z)*0.4)*side*wid + vec2(-0.8, 0.5)*sway*hgt*tt*tt;      // 風從海往山吹
-        p.y += hgt*tt*(1. - 0.3*sway*sway*tt);
-        vW = p;
-        vec3 V = normalize(cameraPosition - p);
-        // 根部深、葉尖亮；同叢同色調；風過的地方整片亮起來（亮帶跟著陣風走）
-        vec3 c = mix(vec3(0.016,0.062,0.026), mix(vec3(0.12,0.25,0.035), vec3(0.26,0.33,0.045), iB.w), tt*tt)*(0.85 + 0.3*iB.z);
-        float streak = smoothstep(0.55, 0.8, gust)*min(uWind*1.6, 1.4);
-        c *= 1. + 0.7*streak*tt;
-        float kshade = mix(komorebi(iA.y, uD - z, 0.4), 1., max(smoothstep(-WALL - 2., -WALL - 8., iA.y), 0.45));
-        vec3 lit = c*(uSunCol*(0.5 + 0.3*gust)*cloudShade(p)*kshade + uAmbCol*0.9) + c*uSunCol*pow(max(dot(-V, uSun), 0.), 3.)*0.6*tt*kshade;
-        if (plume > 0.5 && t > 0.4) lit = vec3(0.62,0.56,0.40)*(uSunCol*0.5*cloudShade(p)*kshade + uAmbCol*0.8);
-        if (flower > 0.5 && t > 0.4) { vec3 fc = iB.x < 0.5 ? vec3(0.82,0.80,0.74) : (iB.x < 0.75 ? vec3(0.80,0.58,0.08) : vec3(0.50,0.30,0.72)); lit = fc*(uSunCol*0.55*cloudShade(p) + uAmbCol*0.8); }
-        vCol = lit;
-        gl_Position = projectionMatrix*viewMatrix*vec4(p, 1.);
-      }`,
-    fragmentShader: /* glsl */`
-      ${LIGHT_GLSL}
-      varying vec3 vCol, vW;
-      void main(){ gl_FragColor = vec4(applyFog(vCol, vW), 1.); }`,
-  });
-  const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.matrixAutoUpdate = false;
-  return m;
-}

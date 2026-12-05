@@ -7,7 +7,8 @@
 import * as THREE from 'three';
 import { U, P, SEA, GRADE, RAIL, TERRAIN_GLSL, roadC, roadC1, roadC2, roadE, roadE1, roadY, makeNoise, makeLeafTex, loadPainted } from './common.js';
 import { createSea, makeSeaGrid } from './lib/sea3d.js';
-import { makeTerrain, makeRail, makeRoadside, makeGrass } from './terrain.js';
+import { makeTerrain, makeRail, makeRoadside } from './terrain.js';
+import { makeVeg } from './vegside.js';
 import { makeTrees } from './trees.js';
 import { makeSkater } from './skater.js';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
@@ -72,7 +73,9 @@ const land = makeLandscape(noise); scene.add(land);          // 遠景全部掛�
 const terrain = makeTerrain(); scene.add(terrain);
 const rail = makeRail(); scene.add(rail);
 const side = makeRoadside(); scene.add(side.posts, ...side.poles, side.wires, side.mirrors, side.signs, side.stops);
-const trees = makeTrees(SMALL), grass = makeGrass(SMALL); scene.add(trees, grass);
+const trees = makeTrees(SMALL); scene.add(trees);
+// 路邊植被：veg（2026-12-05 取代手刻草葉池）；載入葉片實拍圖、烘替身要一點時間，好了才算 ready
+const veg = makeVeg(renderer, SMALL); let vegReady = false; veg.ready.then(v => { if (v) scene.add(v.group); vegReady = true; });
 // 海面：sea3d 範本（外觀公式不動）。水色掛點＝岸邊淺灘的藍綠；泡沫掛點＝貼著崖腳的碎浪＋白頭浪。水深用跟地形同一個 landY() 算
 const seaU = { uD: U.uD, uXA: U.uXA, uEd: U.uEd, uNoise: U.uNoise, uTime: U.uTime, uLeaf: U.uLeaf, uTreeGate: U.uTreeGate, uKomo: U.uKomo, uWind: U.uWind, uSpark: { value: 0 }, uWhite: { value: 0 }, uShallow: { value: new THREE.Vector3() } };
 const sea = createSea({
@@ -282,6 +285,7 @@ function tick(dt) {
   cu.uFlash.value = fl; pu.uFlash.value = fl * 0.035;
   // 7) 海：海水座標 = 場景座標 + (滑板手的絕對橫向位置, −里程)，長浪相位／漣漪／陣風都在 CPU 用 double 折好
   sea.setTravel(XA, -d); sea.setAmp(c.swell, c.chop); sea.update(sim.t, cam);
+  veg.update(sim.t, cam, rt.height);
   firstFrame = false;
 }
 
@@ -322,7 +326,8 @@ window.theme = {
   STATES: states.STATES, PARAMS: states.PARAMS, CONFIG: states.CONFIG,
   applyState: states.applyState, setSessions: states.setSessions, requestState: states.applyState,
   get frameMs() { return stat.frameMs; },
-  get ready() { return skaterReady; },
+  get ready() { return skaterReady && vegReady; },
+  get veg() { return veg.veg; },
   strike() { sim.flash = 1; },
   push(n = 3) { skater.startPush(n); },
   // 手動推進（截圖、隱藏視窗用）：step(dt, n)；snap＝數值直接到位（速度、坐下也是）
