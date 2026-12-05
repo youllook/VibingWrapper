@@ -22,27 +22,29 @@ export function leafTexture(size = 256) {
   // 主小枝
   g.strokeStyle = 'rgb(110,250,0)'; g.lineWidth = size * 0.012;
   g.beginPath(); g.moveTo(cx, size * 0.98); g.lineTo(cx + size * 0.01, size * 0.04); g.stroke();
-  const N = 8;
+  // 羽枝多而密、細長、微彎下垂；針葉細長往前斜，整片像一根柔軟的羽毛（不是一片片卵形小葉）
+  const N = 15;
   for (let i = 0; i < N; i++) {
     const side = i % 2 ? 1 : -1;
-    const y0 = size * (0.92 - i * 0.11);
-    const len = size * (0.42 - i * 0.03) * (0.85 + R() * 0.3);
-    const ang = side * (0.95 + (R() - 0.5) * 0.25);              // 往外往前斜
-    const gid = (i * 30 + 15) | 0;
-    const ex = cx + Math.sin(ang) * len, ey = y0 - Math.cos(ang) * len;
-    g.strokeStyle = `rgb(120,${gid},0)`; g.lineWidth = size * 0.006;
-    g.beginPath(); g.moveTo(cx, y0); g.lineTo(ex, ey); g.stroke();
-    // 兩排針葉：短、密、往前斜
-    const M = 22;
-    for (let k = 1; k <= M; k++) {
+    const y0 = size * (0.95 - i * 0.062);
+    const len = size * (0.46 - i * 0.022) * (0.85 + R() * 0.3);
+    const ang = side * (0.75 + (R() - 0.5) * 0.2);
+    const gid = ((i >> 1) * 30 + 15) | 0;
+    const droop = side * size * (0.03 + R() * 0.03);
+    const P = (u) => { const x = cx + Math.sin(ang) * len * u, y = y0 - Math.cos(ang) * len * u; return [x + droop * u * u * 0, y + Math.abs(droop) * u * u]; };
+    g.strokeStyle = `rgb(110,${gid},0)`; g.lineWidth = size * 0.004;
+    g.beginPath(); g.moveTo(cx, y0); for (let k = 1; k <= 8; k++) { const [x, y] = P(k / 8); g.lineTo(x, y); } g.stroke();
+    const M = 34;
+    for (let k = 2; k <= M; k++) {
       const u = k / (M + 1);
-      const px = cx + (ex - cx) * u, py = y0 + (ey - y0) * u;
-      const nl = size * 0.058 * (1 - u * 0.4) * (0.85 + R() * 0.3);
-      for (const s of [-1, 1]) {
-        const a = ang + s * 1.05;
-        const tone = (165 + R() * 70) | 0;
-        g.strokeStyle = `rgb(${tone},${gid},0)`; g.lineWidth = size * 0.0105;
-        g.beginPath(); g.moveTo(px, py); g.lineTo(px + Math.sin(a) * nl, py - Math.cos(a) * nl); g.stroke();
+      const [px, py] = P(u), [qx, qy] = P(Math.min(1, u + 0.02));
+      const da = Math.atan2(qx - px, -(qy - py));
+      const nl = size * 0.05 * (1 - u * 0.55) * (0.8 + R() * 0.4);
+      for (const s2 of [-1, 1]) {
+        const a2 = da + s2 * (0.85 + (R() - 0.5) * 0.25);
+        const tone = (150 + R() * 100) | 0;
+        g.strokeStyle = `rgb(${tone},${gid},0)`; g.lineWidth = size * (0.0042 + R() * 0.0015);
+        g.beginPath(); g.moveTo(px, py); g.lineTo(px + Math.sin(a2) * nl, py - Math.cos(a2) * nl); g.stroke();
       }
     }
   }
@@ -52,33 +54,53 @@ export function leafTexture(size = 256) {
 }
 
 // 樹皮：紅褐色、縱向纖維狀長條剝落；兩個方向都能無縫重複。R＝明暗，G＝苔（樹腳用）
-export function barkTexture(w = 256, h = 512) {
+export function barkTexture(w = 256, h = 1024) {
+  // 落羽松樹皮：一條條長縱向纖維帶（寬窄不一、微彎、上下長短交錯），帶之間是深淺溝；
+  // 局部剝落露出紅橘內皮，外皮風化偏灰。R＝明暗（也當凹凸高度），G＝苔（樹腳用），B＝紅色內皮遮罩
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   const g = c.getContext('2d');
   const R = rng(11);
-  g.fillStyle = 'rgb(150,0,0)'; g.fillRect(0, 0, w, h);
-  const wrapX = (fn) => { for (const dx of [-w, 0, w]) for (const dy of [-h, 0, h]) fn(dx, dy); };
-  // 縱向長纖維條：亮暗交錯
-  for (let i = 0; i < 420; i++) {
-    const x = R() * w, y = R() * h, l = 40 + R() * 220, wd = 1 + R() * 5;
-    const v = (R() < 0.5 ? 70 + R() * 50 : 170 + R() * 70) | 0;
-    const sway = (R() - 0.5) * 10;
-    wrapX((dx, dy) => {
-      g.strokeStyle = `rgba(${v},0,0,0.35)`; g.lineWidth = wd;
-      g.beginPath(); g.moveTo(x + dx, y + dy); g.quadraticCurveTo(x + dx + sway, y + dy + l / 2, x + dx + sway * 0.3, y + dy + l); g.stroke();
-    });
+  g.fillStyle = 'rgb(55,0,0)'; g.fillRect(0, 0, w, h);                 // 溝底
+  const wrap = (fn) => { for (const dx of [-w, 0, w]) for (const dy of [-h, 0, h]) fn(dx, dy); };
+  const strip = (x, y, l, wd, sway, style) => wrap((dx, dy) => {
+    g.strokeStyle = style; g.lineWidth = wd; g.beginPath();
+    g.moveTo(x + dx, y + dy);
+    g.bezierCurveTo(x + dx + sway, y + dy + l * 0.33, x + dx - sway * 0.6, y + dy + l * 0.66, x + dx + sway * 0.3, y + dy + l); g.stroke();
+  });
+  g.lineCap = 'round';
+  // 1) 主纖維帶：寬窄差很多（4–30 px），長短交錯；每條帶自己一個明暗，邊緣再壓一條亮稜
+  for (let i = 0; i < 110; i++) {
+    const v = (110 + R() * 120) | 0, x = R() * w, y = R() * h, l = 150 + R() * 650, wd = 4 + R() * R() * 28, sw = (R() - 0.5) * 18;
+    strip(x, y, l, wd, sw, `rgba(${v},0,0,0.92)`);
+    strip(x - wd * 0.35, y + 6, l - 12, Math.max(1, wd * 0.18), sw, `rgba(${Math.min(255, v + 50)},0,0,0.6)`);
   }
-  // 深縱溝
-  for (let i = 0; i < 26; i++) {
-    const x = R() * w, y = R() * h, l = 120 + R() * 300;
-    wrapX((dx, dy) => { g.strokeStyle = 'rgba(30,0,0,0.7)'; g.lineWidth = 1.5 + R() * 2; g.beginPath(); g.moveTo(x + dx, y + dy); g.lineTo(x + dx + (R() - 0.5) * 8, y + dy + l); g.stroke(); });
+  // 2) 帶上的細纖維
+  for (let i = 0; i < 160; i++) {
+    const v = R() < 0.5 ? (90 + R() * 50) | 0 : (165 + R() * 60) | 0;
+    strip(R() * w, R() * h, 40 + R() * 160, 2.5 + R() * 3, (R() - 0.5) * 5, `rgba(${v},0,0,0.3)`);
   }
-  for (let i = 0; i < 30; i++) {                                     // 苔斑
-    const x = R() * w, y = R() * h, r = 5 + R() * 18;
-    wrapX((dx, dy) => { g.fillStyle = `rgba(150,${(140 + R() * 110) | 0},0,0.5)`; g.beginPath(); g.ellipse(x + dx, y + dy, r * 0.6, r, 0, 0, 7); g.fill(); });
+  // 3) 深縱溝：粗細不一、斷斷續續
+  for (let i = 0; i < 55; i++) strip(R() * w, R() * h, 60 + R() * 380, 1.5 + R() * R() * 7, (R() - 0.5) * 10, 'rgba(20,0,0,0.9)');
+  // 4) 翹起的皮片：短而寬的亮片，下緣一條陰影；一部分露出紅橘內皮
+  for (let i = 0; i < 60; i++) {
+    const x = R() * w, y = R() * h, l = 25 + R() * 90, wd = 5 + R() * 14, inner = R() < 0.45;
+    strip(x + wd * 0.55, y + 3, l, Math.max(1.5, wd * 0.3), 0, 'rgba(18,0,0,0.75)');      // 翹起那側的陰影
+    strip(x, y, l, wd, (R() - 0.5) * 4, inner ? 'rgba(200,0,255,0.9)' : `rgba(${(200 + R() * 55) | 0},0,0,0.85)`);
+  }
+  // 橫向小裂紋
+  g.lineCap = 'round';
+  for (let i = 0; i < 90; i++) {
+    const x = R() * w, y = R() * h, l = 4 + R() * 14;
+    wrap((dx, dy) => { g.strokeStyle = 'rgba(25,0,0,0.75)'; g.lineWidth = 1 + R(); g.beginPath(); g.moveTo(x + dx, y + dy); g.lineTo(x + dx + l, y + dy + (R() - 0.5) * 4); g.stroke(); });
+  }
+  // 5) 苔斑（G，只在樹腳用）
+  for (let i = 0; i < 40; i++) {
+    const x = R() * w, y = R() * h, r = 6 + R() * 22;
+    wrap((dx, dy) => { g.fillStyle = `rgba(0,${(140 + R() * 110) | 0},0,0.35)`; g.globalCompositeOperation = 'lighter';
+      g.beginPath(); g.ellipse(x + dx, y + dy, r * 0.5, r * 1.4, 0, 0, 7); g.fill(); g.globalCompositeOperation = 'source-over'; });
   }
   const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
+  t.colorSpace = THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
   return t;
 }
 
@@ -114,9 +136,9 @@ export function twigTexture(size = 512) {
 // ── 樹 ──
 const KIND = {
   //        高 m        樹幹半徑         光禿比    冠寬 m   主枝數      葉卡上限  葉卡大小
-  tall:   { h: [17, 23], r: [0.2, 0.25], bare: [0.3, 0.38],  crown: 3.6, limbs: [40, 48], budget: 5500, card: 0.9 },
-  middle: { h: [10, 14], r: [0.13, 0.16], bare: [0.22, 0.3], crown: 2.6, limbs: [26, 32], budget: 3000, card: 0.75 },
-  sapling:{ h: [3.5, 6], r: [0.05, 0.07], bare: [0.06, 0.12], crown: 1.4, limbs: [14, 18], budget: 900,  card: 0.6 },
+  tall:   { h: [17, 23], r: [0.2, 0.25], bare: [0.36, 0.44], crown: 3.9, limbs: [40, 48], budget: 9000, card: 0.6 },
+  middle: { h: [10, 14], r: [0.13, 0.16], bare: [0.32, 0.4], crown: 2.6, limbs: [26, 32], budget: 5000, card: 0.5 },
+  sapling:{ h: [3.5, 6], r: [0.05, 0.07], bare: [0.06, 0.12], crown: 1.4, limbs: [14, 18], budget: 1400, card: 0.45 },
 };
 const KIND_ID = { tall: 0, middle: 1, sapling: 2 };
 
@@ -141,7 +163,7 @@ export function growTree(kind, seed) {
       nrm.sub(t.clone().multiplyScalar(nrm.dot(t))).normalize();
       const bin = t.clone().cross(nrm);
       if (i > 0) along += pts[i].distanceTo(pts[i - 1]);
-      const wrap = Math.max(1, Math.round(2 * Math.PI * rad[0] / 0.6));
+      const wrap = Math.max(1, Math.round(2 * Math.PI * rad[0] / 0.5));
       const fl = flute ? Math.exp(-pts[i].y / 1.1) : 0;
       for (let k = 0; k <= sides; k++) {
         const a = k / sides * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
@@ -149,7 +171,7 @@ export function growTree(kind, seed) {
         const rr = rad[i] * (1 + fl * 0.45 * Math.max(0, Math.sin(a * fluteN + flutePh)) ** 2);
         const p = pts[i].clone().addScaledVector(n, rr);
         bark.pos.push(p.x, p.y, p.z); bark.nor.push(n.x, n.y, n.z);
-        bark.uv.push(k / sides * wrap, along / 0.6);
+        bark.uv.push(k / sides * wrap, along / 1.8);   // 一張貼圖＝周長 0.5 m × 高 1.8 m（長纖維）
         bark.sw.push(Math.max(0, pts[i].y - bareY * 0.7) / H);
       }
     }
