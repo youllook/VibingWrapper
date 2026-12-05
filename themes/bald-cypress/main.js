@@ -1,8 +1,8 @@
-// 山毛櫸林（beech-wood）：沿林間小路往前走、抬頭看太陽，樹冠把薄霧切成光束。無限系列。
+// 落羽松水岸（bald-cypress）：沿水邊兩排落羽松間的小路往前走，太陽從羽葉樹冠縫裡透下來，樹倒映在右邊水面。無限系列。
 // 網址參數：?state=idle|thinking|working|finishing|waiting|absent  ?season=spring|summer|autumn|winter（鎖定）  預設跟事件換季（?dwell=秒）；?cycle=秒/季 或 month
 //           ?t=秒（固定時間）&freeze=1  ?day=1 / ?night=1  ?post=0  ?res=0.5（渲染解析度比例）  ?gui=1（幀時間）
 import * as THREE from 'three';
-import { growTree, leafTexture, barkTexture, twigTexture, rng } from './beech.js';
+import { growTree, growKnees, leafTexture, barkTexture, twigTexture, rng } from './cypress.js';
 import { createPost } from './post.js';
 
 const Q = new URLSearchParams(location.search);
@@ -21,10 +21,20 @@ const camera = new THREE.PerspectiveCamera(62, 16 / 9, 0.1, 400);
 // ── 世界設定 ──
 const STRIP = 18;                 // 一段林子的長度（m），前後複製
 const STRIPS = [-1, 0, 1, 2, 3, 4, 5, 6];   // 段 k 佔 z ∈ (-(k+1)·18, -k·18]
-const HALFW = 34;                 // 林子左右各幾公尺
-const LANE = 2.6;                 // 小路半寬
-const SUN_EL = num('sunEl', 48) * Math.PI / 180;
-const SUN_AZ = num('sunAz', 6) * Math.PI / 180;   // 0＝正前方
+const HALFW = 34;                 // 左邊林子寬
+const LANE = 1.3;                 // 小路半寬
+const ROW = 2.5;                  // 小路兩旁那排樹離中線
+const WATER_Y = -0.18;            // 水面高度
+const FAR = 50;                   // 對岸
+const TAU = Math.PI * 2;
+// 岸線：x＝shore(z)，週期跟一段林子一樣（18 m）
+const shore = (z) => 6.6 + 0.9 * Math.sin(z * TAU / STRIP) + 0.5 * Math.sin(z * 2 * TAU / STRIP + 1.3);
+const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+// 地面高度：岸邊往水裡斜下去，對岸再上來
+const groundY = (x, z) => -0.6 * ss(shore(z) - 1.8, shore(z) + 0.8, x) + 0.8 * ss(FAR - 4, FAR, x);
+const SHORE_GLSL = `float shoreX(float z){ return 6.6 + .9 * sin(z * ${(TAU / STRIP).toFixed(6)}) + .5 * sin(z * ${(2 * TAU / STRIP).toFixed(6)} + 1.3); }`;
+const SUN_EL = num('sunEl', 40) * Math.PI / 180;
+const SUN_AZ = num('sunAz', 8) * Math.PI / 180;   // 0＝正前方
 const L = new THREE.Vector3(Math.sin(SUN_AZ) * Math.cos(SUN_EL), Math.sin(SUN_EL), -Math.cos(SUN_AZ) * Math.cos(SUN_EL)).normalize();
 
 // ── 季節 ──
@@ -32,12 +42,12 @@ const L = new THREE.Vector3(Math.sin(SUN_AZ) * Math.cos(SUN_EL), Math.sin(SUN_EL
 //              ambK 陰影補光、hazeK 霧、shaftK 光束、snowG 地上／枝上積雪
 const SEASONS = {
   //           葉量   秋色  葉色（夏綠）                 逆光色              灰塵→雪
-  spring: { leaf: 0.78, aut: 0.0, col: [0.46, 0.74, 0.16], trans: [0.8, 1.0, 0.35], snow: 0, snowG: 0,
+  spring: { leaf: 0.85, aut: 0.0, col: [0.4, 0.68, 0.12], trans: [0.85, 1.0, 0.3], snow: 0, snowG: 0,
             sunK: 0.95, sunT: [1, 1, 0.95], sunTm: 0.3, skyT: [0.78, 0.88, 0.8], skyTm: 0.45, skyK: 1.05, ambK: 1.7, hazeK: 1.2, shaftK: 0.75 },
-  summer: { leaf: 1.0, aut: 0.0, col: [0.09, 0.27, 0.08], trans: [0.55, 0.85, 0.15], snow: 0, snowG: 0,
+  summer: { leaf: 1.0, aut: 0.0, col: [0.11, 0.28, 0.08], trans: [0.55, 0.85, 0.15], snow: 0, snowG: 0,
             sunK: 1.6, sunT: [1, 0.88, 0.66], sunTm: 0.4, skyT: [0.36, 0.56, 0.95], skyTm: 0.75, skyK: 0.9, ambK: 0.55, hazeK: 0.5, shaftK: 1.1 },
-  autumn: { leaf: 0.88, aut: 1.0, col: [0.13, 0.36, 0.14], trans: [0.5, 0.82, 0.22], snow: 0, snowG: 0,
-            sunK: 0.95, sunT: [1, 0.78, 0.5], sunTm: 0.45, skyT: [0.85, 0.74, 0.58], skyTm: 0.45, skyK: 0.9, ambK: 1.0, hazeK: 1.1, shaftK: 1.0 },
+  autumn: { leaf: 0.9, aut: 1.0, col: [0.13, 0.36, 0.14], trans: [0.5, 0.82, 0.22], snow: 0, snowG: 0,
+            sunK: 1.15, sunT: [1, 0.8, 0.55], sunTm: 0.4, skyT: [0.85, 0.76, 0.62], skyTm: 0.45, skyK: 1.0, ambK: 1.45, hazeK: 1.1, shaftK: 1.0 },
   winter: { leaf: 0.0, aut: 1.0, col: [0.13, 0.36, 0.14], trans: [0.5, 0.82, 0.22], snow: 1, snowG: 1,
             sunK: 0.28, sunT: [0.85, 0.9, 1], sunTm: 0.5, skyT: [0.55, 0.6, 0.66], skyTm: 0.6, skyK: 0.34, ambK: 1.2, hazeK: 0.7, shaftK: 0.15 },
 };
@@ -127,18 +137,18 @@ const SUN_GLSL = /* glsl */`
   }`;
 
 // ── 材質 ──
-const leafTex = leafTexture(256), barkTex = barkTexture(), twigTex = twigTexture(256);
+const leafTex = leafTexture(512), barkTex = barkTexture(), twigTex = twigTexture(512);
 
 const barkMat = new THREE.ShaderMaterial({
   uniforms: { ...U, tBark: { value: barkTex } },
   vertexShader: /* glsl */`
-    attribute float aSway; uniform float uTime, uWind, uTree;
+    attribute float aSway, aTree; uniform float uTime, uWind;
     varying vec3 vW, vN; varying vec2 vUv; varying float vH;
     void main(){
       vec4 w = modelMatrix * vec4(position, 1.);
       float sw = aSway * aSway * uWind;
-      w.x += sw * (sin(uTime * .6 + uTree * 7.) * .35 + sin(uTime * 1.7 + uTree * 3.) * .08);
-      w.z += sw * sin(uTime * .47 + uTree * 5.) * .25;
+      w.x += sw * (sin(uTime * .6 + aTree * 7.) * .35 + sin(uTime * 1.7 + aTree * 3.) * .08);
+      w.z += sw * sin(uTime * .47 + aTree * 5.) * .25;
       vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); vUv = uv; vH = position.y;
       gl_Position = projectionMatrix * viewMatrix * w;
     }`,
@@ -147,12 +157,12 @@ const barkMat = new THREE.ShaderMaterial({
     varying vec3 vW, vN; varying vec2 vUv; varying float vH;
     void main(){
       vec4 t = texture2D(tBark, vUv);
-      vec3 alb = vec3(.36, .37, .35) * (.55 + .8 * t.r);
-      alb = mix(alb, vec3(.42, .48, .30), t.g * .35);              // 地衣
-      alb *= mix(.55, 1., smoothstep(0., 1.2, vH));                  // 樹腳泥土色暗
+      vec3 alb = vec3(.36, .21, .14) * (.45 + .9 * t.r);             // 紅褐、縱向纖維
+      alb = mix(alb, vec3(.24, .28, .12), t.g * smoothstep(2.2, 0., vH) * .8);   // 樹腳苔
+      alb *= mix(.45, 1., smoothstep(${WATER_Y.toFixed(2)}, 1.4, vW.y));          // 近水濕暗
       vec3 n = normalize(vN);
       // 冬：枝幹朝上那面積雪
-      alb = mix(alb, vec3(.8, .83, .88), uSnowG * smoothstep(.3, .65, n.y + (t.r - .5) * .3));
+      alb = mix(alb, vec3(.8, .83, .88), uSnowG * .75 * smoothstep(.6, .92, n.y + (t.r - .5) * .25) * smoothstep(2., 6., vH));   // 只有粗枝朝上那面積雪
       float nl = max(dot(n, uL), 0.);
       float vis = nl > 0. ? sunVis(vW, .0006) : 0.;
       float sky = .45 + .55 * (n.y * .5 + .5);
@@ -165,50 +175,47 @@ const leafMat = new THREE.ShaderMaterial({
   uniforms: { ...U, tLeaf: { value: leafTex }, tTwig: { value: twigTex } },
   side: THREE.DoubleSide,
   vertexShader: /* glsl */`
-    attribute vec3 aHub; attribute vec4 aRnd;
-    uniform float uTime, uWind, uTree, uLeaf;
-    varying vec3 vW, vN; varying vec2 vUv; varying vec4 vR; varying float vKeep, vTwig;
-    // 留不留：外側、樹冠頂先落（冬天）；小樹和中樹下半部留著乾葉（枯葉宿存）
+    attribute vec3 aHub; attribute vec4 aRnd; attribute float aTree;
+    uniform float uTime, uWind, uLeaf;
+    varying vec3 vW, vN; varying vec2 vUv; varying vec4 vR; varying float vKeep, vTwig, vTree;
+    // 留不留：外側、樹冠頂先落（冬天落光）
     void main(){
-      float marc = aRnd.w > 1.5 ? 1. : (aRnd.w > .5 && aRnd.z < .55 ? 1. : 0.);
-      float order = aRnd.x * .45 + (1. - aRnd.y) * .45 + fract(uTree * 3.17) * .1;
-      vKeep = max(step(1. - uLeaf, order), marc);
-      vTwig = (1. - vKeep) * step(aRnd.x, .5);                       // 落了葉：一半的卡改畫光禿細枝
+      float order = aRnd.x * .45 + (1. - aRnd.y) * .45 + fract(aTree * 3.17) * .1;
+      vKeep = step(1. - uLeaf, order); vTree = aTree;
+      vTwig = (1. - vKeep) * step(aRnd.x, .8);                       // 落了葉：一半的卡改畫光禿細枝
       vec3 p = position;
       // 風：卡片繞卡心翻一點
-      float ph = aRnd.x * 6.283 + uTree;
+      float ph = aRnd.x * 6.283 + aTree;
       float a = uWind * (.18 * sin(uTime * (1.3 + aRnd.x * 1.4) + ph) + .1 * sin(uTime * 3.7 + ph * 2.));
       vec3 d = p - aHub; float ca = cos(a), sa = sin(a);
       d = vec3(d.x * ca - d.y * sa, d.x * sa + d.y * ca, d.z);
       p = aHub + d * max(vKeep, vTwig);                                 // 其餘落葉：縮成點
       vec4 w = modelMatrix * vec4(p, 1.);
       float sw = max(0., aRnd.z - .3) * max(0., aRnd.z - .3) * uWind;
-      w.x += sw * (sin(uTime * .6 + uTree * 7.) * .35 + sin(uTime * 1.7 + uTree * 3.) * .08) * 1.3;
-      w.z += sw * sin(uTime * .47 + uTree * 5.) * .3;
+      w.x += sw * (sin(uTime * .6 + aTree * 7.) * .35 + sin(uTime * 1.7 + aTree * 3.) * .08) * 1.3;
+      w.z += sw * sin(uTime * .47 + aTree * 5.) * .3;
       vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); vUv = uv; vR = aRnd;
       gl_Position = projectionMatrix * viewMatrix * w;
     }`,
   fragmentShader: /* glsl */`
-    uniform sampler2D tLeaf, tTwig; uniform vec3 uL, uSunC, uAmb, uLeafCol, uTransCol, cameraPos; uniform float uAut, uTree, uLeaf;
+    uniform sampler2D tLeaf, tTwig; uniform vec3 uL, uSunC, uAmb, uLeafCol, uTransCol, cameraPos; uniform float uAut, uLeaf;
     ${SUN_GLSL}
-    varying vec3 vW, vN; varying vec2 vUv; varying vec4 vR; varying float vKeep, vTwig;
+    varying vec3 vW, vN; varying vec2 vUv; varying vec4 vR; varying float vKeep, vTwig, vTree;
     void main(){
       if (vKeep < .5) {
         if (vTwig < .5 || texture2D(tTwig, vUv).a < .4) discard;
-        gl_FragColor = vec4(vec3(.16, .14, .13) * (uAmb * .9 + uSunC * sunVis1(vW) * .12), 1.); return;
+        gl_FragColor = vec4(vec3(.22, .13, .09) * (uAmb * .9 + uSunC * sunVis1(vW) * .14), 1.); return;
       }
       vec4 t = texture2D(tLeaf, vUv);
       if (t.a < .5) discard;
-      float leafId = floor(t.g * 255. / 60.);
+      float leafId = floor(t.g * 255. / 30.);
       float r = fract(vR.x * 13.7 + leafId * .37);
       // 秋：每棵樹轉色進度不同，外側、頂端先轉
-      float turn = clamp(uAut * 1.6 - (fract(uTree * 5.31) * .7 + (1. - vR.y) * .5 + r * .25) + .35, 0., 1.);
+      float turn = clamp(uAut * 1.6 - (fract(vTree * 5.31) * .7 + (1. - vR.y) * .5 + r * .25) + .35, 0., 1.);
       vec3 green = uLeafCol * (.8 + .4 * r);
-      vec3 yellow = mix(vec3(.9, .68, .1), vec3(.78, .4, .08), smoothstep(.8, 1.25, r + vR.y * .4));
-      vec3 dry = vec3(.55, .36, .2);
-      bool marc = vR.w > 1.5 || (vR.w > .5 && vR.z < .55);
+      // 落羽松秋冬：橘 → 磚紅 → 紅褐
+      vec3 yellow = mix(vec3(.85, .42, .09), vec3(.52, .17, .06), smoothstep(.35, 1.1, r + vR.y * .35));
       vec3 alb = mix(green, yellow, turn);
-      if (uLeaf < .5 && marc) alb = mix(alb, dry, smoothstep(.5, 0., uLeaf));
       alb *= .7 + .5 * t.r / .7;
       vec3 V = normalize(cameraPos - vW);
       vec3 n = normalize(vN); if (dot(n, V) < 0.) n = -n;              // 朝向看的人那一面
@@ -216,14 +223,15 @@ const leafMat = new THREE.ShaderMaterial({
       float front = max(dot(n, uL), 0.);
       float back = max(-dot(n, uL), 0.);                               // 光從背面打過來 → 透光
       float fwd = pow(max(dot(-V, uL), 0.), 3.);
-      vec3 trans = mix(uTransCol, alb * 1.6 + vec3(.15, .08, 0.), turn);
+      vec3 trans = mix(uTransCol, alb * 1.5 + vec3(.12, .03, 0.), turn);
       vec3 c = alb * uSunC * front * vis * .9
              + trans * uSunC * back * vis * (.35 + 1.1 * fwd) * (.6 + .5 * t.r)
              + alb * uAmb * (.16 + .34 * vR.y);
       gl_FragColor = vec4(c, 1.);
     }`,
 });
-leafMat.uniforms.cameraPos = { value: camera.position };
+const camPosU = new THREE.Vector3();          // 畫倒影時換成鏡像相機位置
+leafMat.uniforms.cameraPos = { value: camPosU };
 
 // 太陽深度圖用：只做鏤空
 const depthBark = new THREE.ShaderMaterial({
@@ -231,13 +239,13 @@ const depthBark = new THREE.ShaderMaterial({
   fragmentShader: 'void main(){ gl_FragColor = vec4(1.); }',
 });
 const depthLeaf = new THREE.ShaderMaterial({
-  uniforms: { tLeaf: { value: leafTex }, tTwig: { value: twigTex }, uLeaf: U.uLeaf, uTree: U.uTree },
+  uniforms: { tLeaf: { value: leafTex }, tTwig: { value: twigTex }, uLeaf: U.uLeaf },
   side: THREE.DoubleSide,
-  vertexShader: /* glsl */`attribute vec4 aRnd; attribute vec3 aHub; uniform float uLeaf, uTree; varying vec2 vUv; varying float vKeep, vTwig;
-    void main(){ float marc = aRnd.w > 1.5 ? 1. : (aRnd.w > .5 && aRnd.z < .55 ? 1. : 0.);
-      float order = aRnd.x * .45 + (1. - aRnd.y) * .45 + fract(uTree * 3.17) * .1;
-      vKeep = max(step(1. - uLeaf, order), marc);
-      vTwig = (1. - vKeep) * step(aRnd.x, .5);
+  vertexShader: /* glsl */`attribute vec4 aRnd; attribute vec3 aHub; attribute float aTree; uniform float uLeaf; varying vec2 vUv; varying float vKeep, vTwig;
+    void main(){
+      float order = aRnd.x * .45 + (1. - aRnd.y) * .45 + fract(aTree * 3.17) * .1;
+      vKeep = step(1. - uLeaf, order);
+      vTwig = (1. - vKeep) * step(aRnd.x, .8);
       vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(aHub + (position - aHub) * max(vKeep, vTwig), 1.); }`,
   fragmentShader: 'uniform sampler2D tLeaf, tTwig; varying vec2 vUv; varying float vKeep, vTwig; void main(){ if (vKeep > .5 ? texture2D(tLeaf, vUv).a < .5 : (vTwig < .5 || texture2D(tTwig, vUv).a < .4)) discard; gl_FragColor = vec4(1.); }',
 });
@@ -247,82 +255,190 @@ const t0 = performance.now();
 const PROTO = {
   tall: [1, 2, 3, 4, 5, 6].map((s) => growTree('tall', s)),
   middle: [1, 2, 3, 4].map((s) => growTree('middle', s)),
-  sapling: [1, 2, 3, 4, 5].map((s) => growTree('sapling', s)),
+  sapling: [1, 2, 3, 4].map((s) => growTree('sapling', s)),
 };
+const KNEES = [1, 2, 3, 4].map((s) => growKnees(s, 8 + s));
 const growMs = performance.now() - t0;
 
-// ── 一段林子的配置（z 方向首尾相接）──
+// ── 一段的配置（z 方向首尾相接）──
+// 左：小路兩旁、再往左一排（整齊行道樹，間距 4.5 m）＋左邊林子；右：一排行道樹 → 草地 → 岸 → 水裡的樹（帶膝根）→ 對岸林
 function layout() {
   const R = rng(num('seed', 3));
   const pts = [];
   const dz = (a, b) => { let d = Math.abs(a - b) % STRIP; return Math.min(d, STRIP - d); };
-  const far = (x, z, r, kinds) => pts.every((p) => !kinds.includes(p.kind) || Math.hypot(p.x - x, dz(p.z, z)) > r);
-  // 光的缺口：沒有高樹，下面長小樹
-  const gaps = [{ x: -9, z: 5, r: 5 }, { x: 11, z: 13, r: 5.5 }, { x: 22, z: 2, r: 5 }, { x: -24, z: 12, r: 5 }];
-  const inGap = (x, z) => gaps.some((g) => Math.hypot(g.x - x, dz(g.z, z)) < g.r);
-  for (let i = 0; i < 4000 && pts.filter((p) => p.kind === 'tall').length < 22; i++) {
-    const x = (R() * 2 - 1) * HALFW, z = R() * STRIP;
-    if (Math.abs(x) < LANE + 0.8 || inGap(x, z) || !far(x, z, 7.2, ['tall'])) continue;
-    pts.push({ kind: 'tall', x, z });
+  const far = (x, z, r) => pts.every((p) => Math.hypot(p.x - x, dz(p.z, z)) > r);
+  const add = (kind, x, z, o = {}) => pts.push({ kind, x, z: ((z % STRIP) + STRIP) % STRIP, ...o });
+  // 行道樹三排
+  for (const [x0, off, kindP] of [[-ROW, 0, 0.85], [-ROW - 4.2, 2.25, 0.6], [ROW, 1.1, 0.85]]) {
+    for (let i = 0; i < 4; i++) add(R() < kindP ? 'tall' : 'middle', x0 + (R() - 0.5) * 0.5, off + i * 4.5 + (R() - 0.5) * 0.6);
   }
-  for (let i = 0; i < 3000 && pts.filter((p) => p.kind === 'middle').length < 12; i++) {
-    const x = (R() * 2 - 1) * HALFW, z = R() * STRIP;
-    if (Math.abs(x) < LANE + 0.5 || !far(x, z, 3.2, ['tall']) || !far(x, z, 5, ['middle'])) continue;
-    pts.push({ kind: 'middle', x, z });
+  // 左邊林子
+  for (let i = 0; i < 3000 && pts.filter((p) => p.x < -9).length < 18; i++) {
+    const x = -9.5 - R() * (HALFW - 9.5), z = R() * STRIP;
+    if (!far(x, z, 4.6)) continue;
+    add(R() < 0.6 ? 'tall' : 'middle', x, z);
   }
-  // 小樹：缺口光柱下面、小路兩旁
-  for (const g of gaps) for (let k = 0; k < 3; k++) {
-    const a = R() * 6.28, r = R() * g.r * 0.8;
-    pts.push({ kind: 'sapling', x: g.x + Math.cos(a) * r, z: ((g.z + Math.sin(a) * r) % STRIP + STRIP) % STRIP });
+  // 水裡和岸邊的樹（帶膝根）
+  for (let i = 0; i < 3000 && pts.filter((p) => p.knee).length < 9; i++) {
+    const z = R() * STRIP, x = shore(z) - 0.8 + R() * 22;
+    if (!far(x, z, 5.5)) continue;
+    add(R() < 0.6 ? 'tall' : 'middle', x, z, { knee: true });
   }
-  for (let i = 0; i < 2000 && pts.filter((p) => p.kind === 'sapling').length < 26; i++) {
-    const side = R() < 0.5 ? -1 : 1, x = side * (LANE + 0.6 + R() * 4), z = R() * STRIP;
-    if (!far(x, z, 1.8, ['tall', 'middle', 'sapling'])) continue;
-    pts.push({ kind: 'sapling', x, z });
+  // 對岸
+  for (let i = 0; i < 3000 && pts.filter((p) => p.x > FAR - 2).length < 14; i++) {
+    const x = FAR + 1 + R() * 18, z = R() * STRIP;
+    if (!far(x, z, 4.2)) continue;
+    add(R() < 0.5 ? 'tall' : 'middle', x, z);
   }
-  pts.forEach((p, i) => { p.proto = (R() * PROTO[p.kind].length) | 0; p.rot = R() * 6.28; p.s = 0.88 + R() * 0.24; p.seed = R(); p.i = i; });
+  // 小樹：左邊林下
+  for (let i = 0; i < 2000 && pts.filter((p) => p.kind === 'sapling').length < 14; i++) {
+    const x = -ROW - 1.5 - R() * 18, z = R() * STRIP;
+    if (!far(x, z, 2.2)) continue;
+    add('sapling', x, z);
+  }
+  pts.forEach((p, i) => { p.proto = (R() * PROTO[p.kind].length) | 0; p.rot = R() * 6.28; p.s = 0.9 + R() * 0.2; p.seed = R(); p.i = i; p.kp = (R() * KNEES.length) | 0; });
   return pts;
 }
 const LAYOUT = layout();
 
+// 合併：每段、左右各一個網格（樹皮一個、葉一個），每棵樹的種子烤進 aTree → 一段只要 4 次繪製
+function merge(items) {
+  let nv = 0, ni = 0; for (const it of items) { nv += it.geo.attributes.position.count; ni += it.geo.index.count; }
+  const names = Object.keys(items[0].geo.attributes);
+  const out = {}; for (const n of names) out[n] = new Float32Array(nv * items[0].geo.attributes[n].itemSize);
+  const tree = new Float32Array(nv), idx = new Uint32Array(ni);
+  const v = new THREE.Vector3(), nm = new THREE.Matrix3();
+  let vo = 0, io = 0;
+  for (const { geo, mat, seed } of items) {
+    nm.getNormalMatrix(mat);
+    const cnt = geo.attributes.position.count;
+    for (const n of names) {
+      const a = geo.attributes[n], sz = a.itemSize, o = out[n];
+      for (let k = 0; k < cnt; k++) {
+        if (n === 'position' || n === 'aHub') { v.fromBufferAttribute(a, k).applyMatrix4(mat); o.set([v.x, v.y, v.z], (vo + k) * 3); }
+        else if (n === 'normal') { v.fromBufferAttribute(a, k).applyMatrix3(nm).normalize(); o.set([v.x, v.y, v.z], (vo + k) * 3); }
+        else for (let c = 0; c < sz; c++) o[(vo + k) * sz + c] = a.array[k * sz + c];
+      }
+    }
+    tree.fill(seed, vo, vo + cnt);
+    const src = geo.index.array; for (let k = 0; k < src.length; k++) idx[io + k] = src[k] + vo;
+    vo += cnt; io += src.length;
+  }
+  const g = new THREE.BufferGeometry();
+  for (const n of names) g.setAttribute(n, new THREE.BufferAttribute(out[n], items[0].geo.attributes[n].itemSize));
+  g.setAttribute('aTree', new THREE.BufferAttribute(tree, 1));
+  g.setIndex(new THREE.BufferAttribute(idx, 1)); g.computeBoundingSphere();
+  return g;
+}
 const forest = new THREE.Group(); scene.add(forest);
-const barkMeshes = [], leafMeshes = [];
+const barkMeshes = [], leafMeshes = [], leftSide = [];
 let triTotal = 0;
-for (const k of STRIPS) for (const p of LAYOUT) {
-  const pr = PROTO[p.kind][p.proto];
-  const z = -k * STRIP - p.z;
-  if (p.kind === 'sapling' && k > 3) continue;                    // 遠處小樹看不到
-  const seed = p.seed;                                            // 每段同一棵樹同一個種子 → 首尾一致
-  const mk = (geo, mat, depthMat, arr) => {
-    const m = new THREE.Mesh(geo, mat);
-    m.position.set(p.x, 0, z); m.rotation.y = p.rot; m.scale.setScalar(p.s);
-    m.userData.depthMat = depthMat; m.userData.seed = seed;
-    m.onBeforeRender = () => { U.uTree.value = seed; m.material.uniformsNeedUpdate = true; };
-    m.matrixAutoUpdate = false; m.updateMatrix();
-    forest.add(m); arr.push(m);
-  };
-  mk(pr.bark, barkMat, depthBark, barkMeshes);
-  mk(pr.leaves, leafMat, depthLeaf, leafMeshes);
-  triTotal += pr.tris;
+for (const k of STRIPS) for (const left of [true, false]) {
+  const bark = [], leaves = [];
+  for (const p of LAYOUT) {
+    if ((p.x < 1.5) !== left) continue;
+    if (p.kind === 'sapling' && k > 3) continue;                  // 遠處小樹看不到
+    const pr = PROTO[p.kind][p.proto];
+    const mat = new THREE.Matrix4().compose(new THREE.Vector3(p.x, groundY(p.x, p.z), -k * STRIP - p.z),
+      new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.rot), new THREE.Vector3(p.s, p.s, p.s));
+    bark.push({ geo: pr.bark, mat, seed: p.seed }); leaves.push({ geo: pr.leaves, mat, seed: p.seed });
+    if (p.knee) bark.push({ geo: KNEES[p.kp], mat, seed: p.seed });
+    triTotal += pr.tris;
+  }
+  if (!bark.length) continue;
+  for (const [items, m0, dm, arr] of [[bark, barkMat, depthBark, barkMeshes], [leaves, leafMat, depthLeaf, leafMeshes]]) {
+    const m = new THREE.Mesh(merge(items), m0);
+    m.userData.depthMat = dm; m.matrixAutoUpdate = false;
+    forest.add(m); arr.push(m); if (left) leftSide.push(m);
+  }
 }
 
-// ── 地面：落葉土 ──
+// ── 地面：落羽松針葉＋卵石小路＋岸邊草，往水裡斜下去 ──
 const groundMat = new THREE.ShaderMaterial({
   uniforms: { ...U },
-  vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-  fragmentShader: /* glsl */`uniform vec3 uL, uSunC, uAmb; uniform float uSnowG; ${SUN_GLSL} varying vec3 vW;
+  vertexShader: /* glsl */`varying vec3 vW; ${SHORE_GLSL}
+    void main(){ vec4 w = modelMatrix * vec4(position, 1.);
+      float sx = shoreX(w.z);
+      w.y = -.6 * smoothstep(sx - 1.8, sx + .8, w.x) + .8 * smoothstep(${(FAR - 4).toFixed(1)}, ${FAR.toFixed(1)}, w.x);
+      vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+  fragmentShader: /* glsl */`uniform vec3 uL, uSunC, uAmb; uniform float uSnowG, uAut; ${SUN_GLSL} ${SHORE_GLSL} varying vec3 vW;
     float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5); }
-    void main(){ vec2 p = vW.xz * 3.; float n = h(floor(p)) * .5 + h(floor(p * .37)) * .5;
-      float lane = 1. - smoothstep(${(LANE * 0.4).toFixed(1)}, ${LANE.toFixed(1)}, abs(vW.x));
-      vec3 alb = mix(vec3(.30, .17, .08), vec3(.36, .26, .16), lane) * (.7 + .5 * n);
+    float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+      return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+    void main(){
+      vec2 p = vW.xz; float n = vn(p * 3.) * .5 + vn(p * .7) * .5, fine = h(floor(p * 14.));
+      float lane = 1. - smoothstep(${(LANE * 0.5).toFixed(2)}, ${LANE.toFixed(2)}, abs(vW.x + .3 + .25 * sin(vW.z * .35)));
+      float sx = shoreX(vW.z);
+      // 針葉土（紅褐）、踩實的小路（灰褐）、岸邊草（綠）
+      vec3 needle = mix(vec3(.30, .14, .07), vec3(.42, .2, .08), fine) * (.7 + .5 * n);
+      vec3 path = vec3(.36, .3, .24) * (.75 + .4 * n);
+      float grass = smoothstep(${(ROW + 0.8).toFixed(1)}, ${(ROW + 2.2).toFixed(1)}, vW.x) * (1. - smoothstep(sx - 1.2, sx - .3, vW.x)) + smoothstep(-.3, .6, n - .6) * .5 * step(vW.x, -1.);
+      vec3 alb = mix(needle, path, lane);
+      alb = mix(alb, mix(vec3(.09, .14, .04), vec3(.2, .21, .07), n) * (.7 + .5 * fine), clamp(grass, 0., 1.) * (1. - lane));
+      alb = mix(alb, mix(vec3(.5, .22, .07), vec3(.36, .12, .05), fine), uAut * .5 * (1. - lane) * (1. - clamp(grass, 0., 1.)));  // 秋冬落葉
+      // 卵石：大小不一的圓石，小路邊和樹下多
+      vec2 g = p * 1.3, gi = floor(g), gf = fract(g); float stone = 0., sh = 0.;
+      for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+        vec2 o = vec2(float(i), float(j)), id = gi + o;
+        vec2 c = o + vec2(h(id), h(id + 9.1)) * .7 + .15 - gf;
+        float r = .16 + .2 * h(id + 3.7), d = length(c * vec2(1., 1.25));
+        float dens = .22 + .25 * (1. - lane) * step(abs(vW.x), ${(ROW + 1.5).toFixed(1)});
+        if (h(id + 7.3) < dens && d < r) { stone = 1.; sh = 1. - d / r; }
+      }
+      alb = mix(alb, vec3(.5, .48, .44) * (.6 + .5 * sh) * (.85 + .3 * h(gi)), stone * (1. - smoothstep(sx - 1., sx, vW.x)));
+      // 近水：濕、暗
+      float wet = smoothstep(sx - 1.6, sx - .2, vW.x);
+      alb *= 1. - .45 * wet;
       // 冬：地上積雪，小路被踩過露出一點泥
-      float sn = uSnowG * clamp(1. - lane * .45 + (n - .5) * .5, 0., 1.);
+      float sn = uSnowG * clamp(1. - lane * .45 + (n - .5) * .5, 0., 1.) * (1. - wet);
       alb = mix(alb, vec3(.78, .81, .86) * (.92 + .1 * n), sn);
       vec3 c = alb * (uSunC * uL.y * sunVis(vW, .0006) + uAmb * .6); gl_FragColor = vec4(c, 1.); }`,
 });
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(HALFW * 2 + 40, STRIPS.length * STRIP + 80).rotateX(-Math.PI / 2), groundMat);
-ground.position.z = -STRIPS.length * STRIP / 2 + STRIP; ground.userData.depthMat = depthBark;
+const GW = HALFW + 20 + FAR + 25, GL = STRIPS.length * STRIP + 80;
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(GW, GL, Math.round(GW / 0.6), Math.round(GL / 2)).rotateX(-Math.PI / 2), groundMat);
+ground.position.set(-HALFW - 20 + GW / 2, 0, -STRIPS.length * STRIP / 2 + STRIP); ground.userData.depthMat = depthBark;
+ground.matrixAutoUpdate = false; ground.updateMatrix(); ground.frustumCulled = false;
 scene.add(ground);
+
+// ── 水面：平面倒影（鏡像相機畫一張半解析度）＋漣漪＋太陽閃光；秋冬岸邊漂著紅褐落葉 ──
+const reflRT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: true });
+const reflCam = new THREE.PerspectiveCamera();
+const texMat = new THREE.Matrix4();
+const waterMat = new THREE.ShaderMaterial({
+  uniforms: { ...U, tRefl: { value: reflRT.texture }, uTexMat: { value: texMat }, uCam: { value: new THREE.Vector3() } },
+  vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+  fragmentShader: /* glsl */`uniform sampler2D tRefl; uniform mat4 uTexMat; uniform vec3 uCam, uL, uSunC, uAmb, uSkyC; uniform float uTime, uWind, uAut, uLeaf;
+    ${SUN_GLSL} ${SHORE_GLSL} varying vec3 vW;
+    float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5); }
+    float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+      return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+    void main(){
+      vec2 p = vW.xz; float t = uTime;
+      float amp = .25 + uWind * .9;
+      vec2 nrm = vec2(sin(p.x * 1.7 + t * .9) + sin(p.x * 3.1 - p.y * 2.3 + t * 1.6) * .5 + (vn(p * 2. + t * .3) - .5) * 1.5,
+                      sin(p.y * 1.3 - t * .7) + sin(p.y * 2.9 + p.x * 1.9 - t * 1.3) * .5 + (vn(p * 2. - t * .25 + 4.) - .5) * 1.5) * .02 * amp;
+      vec3 n = normalize(vec3(nrm.x, 1., nrm.y));
+      vec3 V = normalize(uCam - vW);
+      float fres = .04 + .96 * pow(1. - max(dot(n, V), 0.), 5.);
+      vec4 rc = uTexMat * vec4(vW, 1.);
+      vec2 ruv = rc.xy / rc.w + nrm * .07;
+      vec2 px = vec2(.0016, .0028);
+      vec3 refl = (texture2D(tRefl, ruv).rgb * 2. + texture2D(tRefl, ruv + px).rgb + texture2D(tRefl, ruv - px).rgb
+                 + texture2D(tRefl, ruv + vec2(px.x, -px.y)).rgb + texture2D(tRefl, ruv + vec2(-px.x, px.y)).rgb) / 6.;
+      vec3 deep = vec3(.03, .07, .06) * (uAmb * 2.2 + uSunC * .04);
+      vec3 c = mix(deep, refl, clamp(.45 + fres, 0., 1.));
+      float vis = sunVis1(vW);
+      c += uSunC * pow(max(dot(reflect(-V, n), uL), 0.), 300.) * 3. * vis;
+      // 落葉浮在岸邊：秋天開始、冬天最多
+      float sx = shoreX(vW.z);
+      float mat = smoothstep(.55, .75, vn(p * .45) * .6 + vn(p * 2.3) * .4) * smoothstep(sx + 7., sx, vW.x) * uAut * (1.2 - uLeaf);
+      vec3 leafC = mix(vec3(.45, .17, .06), vec3(.3, .1, .04), h(floor(p * 9.))) * (uSunC * .12 * (.4 + .6 * vis) + uAmb * .6);
+      c = mix(c, leafC, clamp(mat, 0., .9));
+      gl_FragColor = vec4(c, 1.); }`,
+});
+const water = new THREE.Mesh(new THREE.PlaneGeometry(FAR + 4, GL).rotateX(-Math.PI / 2), waterMat);
+water.position.set((FAR + 4) / 2 + 1.5, WATER_Y, ground.position.z); water.matrixAutoUpdate = false; water.updateMatrix(); water.frustumCulled = false;
+scene.add(water);
 
 // ── 天空（含太陽盤）──
 const skyMat = new THREE.ShaderMaterial({
@@ -351,7 +467,7 @@ function fitSunCam() {
   const c = new THREE.Vector3(0, 12, (zMin + zMax) / 2);
   sunCam.position.copy(c).addScaledVector(L, 120); sunCam.lookAt(c); sunCam.updateMatrixWorld();
   const inv = sunCam.matrixWorldInverse, b = new THREE.Box3();
-  for (const x of [-HALFW - 6, HALFW + 6]) for (const y of [0, 34]) for (const z of [zMin, zMax]) b.expandByPoint(new THREE.Vector3(x, y, z).applyMatrix4(inv));
+  for (const x of [-HALFW - 6, FAR + 22]) for (const y of [-1, 30]) for (const z of [zMin, zMax]) b.expandByPoint(new THREE.Vector3(x, y, z).applyMatrix4(inv));
   sunCam.left = b.min.x; sunCam.right = b.max.x; sunCam.bottom = b.min.y; sunCam.top = b.max.y;
   sunCam.near = -b.max.z - 5; sunCam.far = -b.min.z + 5; sunCam.updateProjectionMatrix();
   U.uSunMat.value.multiplyMatrices(sunCam.projectionMatrix, sunCam.matrixWorldInverse);
@@ -401,7 +517,7 @@ const moteMat = new THREE.ShaderMaterial({
     }`,
   fragmentShader: 'varying vec3 vC; void main(){ vec2 d = gl_PointCoord - .5; float a = smoothstep(.5, .1, length(d)); gl_FragColor = vec4(vC * a, 1.); }',
 });
-moteMat.uniforms.cameraPos = { value: camera.position };
+moteMat.uniforms.cameraPos = { value: camPosU };
 const motes = new THREE.Points(moteGeo, moteMat); motes.frustumCulled = false; scene.add(motes);
 
 // ── 場景 RT（帶深度貼圖，給光束那關用）──
@@ -481,7 +597,7 @@ function resize() {
   renderer.setSize(W, H, false);
   renderer.domElement.style.width = '100vw'; renderer.domElement.style.height = '100vh';
   camera.aspect = W / H; camera.updateProjectionMatrix();
-  sceneRT.setSize(W, H); post.setSize(W, H);
+  sceneRT.setSize(W, H); post.setSize(W, H); reflRT.setSize(W >> 1, H >> 1);
   moteMat.uniforms.uPx.value = H / 540;
 }
 addEventListener('resize', resize); resize();
@@ -521,15 +637,17 @@ function step(now, dt) {
   U.uLeaf.value = seas.leaf; U.uAut.value = seas.aut; U.uLeafCol.value.copy(seas.col); U.uTransCol.value.copy(seas.trans);
   U.uSnowG.value = seas.snowG;
 
-  // 鏡頭：沿小路往前走，抬頭看太陽，每 18 m 跳回（畫面一樣）
+  // 鏡頭：沿小路往前走，微微抬頭看太陽，每 18 m 跳回（畫面一樣）
   const z = -(walk % STRIP);
   const bob = Math.sin(walk * Math.PI) * 0.025 * Math.min(1, cur.speed);
-  camera.position.set(Math.sin(clk * 0.07) * 0.35, 1.7 + bob, z);
-  const pitch = num('pitch', 36) * Math.PI / 180 + Math.sin(clk * 0.11) * 0.012;
-  const yaw = Math.sin(clk * 0.05) * 0.03;
+  camera.position.set(-0.4 + Math.sin(clk * 0.07) * 0.25, 1.65 + bob, z);
+  // 春夏秋：微仰、偏右看水；冬天（積雪）抬高鏡頭避開地面，跟著換季平滑轉過去
+  const wk = seas.snowG;
+  const pitch = (num('pitch', 13) + (num('wpitch', 27) - num('pitch', 13)) * wk) * Math.PI / 180 + Math.sin(clk * 0.11) * 0.012;
+  const yaw = -(num('yaw', 7) + (num('wyaw', 10) - num('yaw', 7)) * wk) * Math.PI / 180 + Math.sin(clk * 0.05) * 0.03;
   camera.rotation.set(pitch, yaw, Math.sin(clk * 0.08) * 0.006, 'YXZ');
   camera.updateMatrixWorld();
-  sky.position.copy(camera.position);
+  sky.position.copy(camera.position); camPosU.copy(camera.position);
 
   moteMat.uniforms.uOrigin.value.set(camera.position.x - BOX.x / 2, 0, camera.position.z - BOX.z * 0.85);
   moteMat.uniforms.uSnow.value = seas.snow; moteMat.uniforms.uDust.value = cur.dust;
@@ -541,6 +659,8 @@ function step(now, dt) {
 
 function draw() {
   if (sunDirty) { drawSunMap(); sunDirty = false; }
+  renderReflection();
+  waterMat.uniforms.uCam.value.copy(camera.position);
   renderer.setRenderTarget(sceneRT); renderer.setClearColor(0x000000, 1); renderer.clear();
   renderer.render(scene, camera);
   const fu = fogMat.uniforms;
@@ -550,6 +670,35 @@ function draw() {
   renderer.setRenderTarget(POST_ON ? post.target : null);
   renderer.render(fogScene, ortho);
   if (POST_ON) post.render(performance.now() / 1000, null);
+}
+
+// ── 倒影：照 three.js Reflector 的做法，鏡像相機＋斜近平面裁掉水面以下 ──
+const reflPlane = new THREE.Plane(), clipPlane = new THREE.Vector4(), qv = new THREE.Vector4();
+const BIAS = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
+function renderReflection() {
+  const c = camera.position, Wy = WATER_Y;
+  reflCam.position.set(c.x, 2 * Wy - c.y, c.z);
+  const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+  const upv = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+  fwd.y = -fwd.y; upv.y = -upv.y;
+  reflCam.up.copy(upv); reflCam.lookAt(reflCam.position.clone().add(fwd));
+  reflCam.far = camera.far; reflCam.updateMatrixWorld();
+  reflCam.projectionMatrix.copy(camera.projectionMatrix);
+  texMat.copy(BIAS).multiply(reflCam.projectionMatrix).multiply(reflCam.matrixWorldInverse);
+  // 斜近平面
+  reflPlane.setFromNormalAndCoplanarPoint(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, Wy, 0)).applyMatrix4(reflCam.matrixWorldInverse);
+  clipPlane.set(reflPlane.normal.x, reflPlane.normal.y, reflPlane.normal.z, reflPlane.constant);
+  const e = reflCam.projectionMatrix.elements;
+  qv.set((Math.sign(clipPlane.x) + e[8]) / e[0], (Math.sign(clipPlane.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]);
+  clipPlane.multiplyScalar(2 / clipPlane.dot(qv));
+  e[2] = clipPlane.x; e[6] = clipPlane.y; e[10] = clipPlane.z + 1 - 0.003; e[14] = clipPlane.w;
+  // 只畫看得到的：小路右邊的樹、天空
+  ground.visible = water.visible = motes.visible = false; for (const m of leftSide) m.visible = false;
+  camPosU.copy(reflCam.position); sky.position.copy(reflCam.position);
+  renderer.setRenderTarget(reflRT); renderer.setClearColor(0x000000, 1); renderer.clear();
+  renderer.render(scene, reflCam);
+  ground.visible = water.visible = motes.visible = true; for (const m of leftSide) m.visible = true;
+  camPosU.copy(camera.position); sky.position.copy(camera.position);
 }
 
 // 30 fps 上限
@@ -572,7 +721,7 @@ window.theme = {
   setSessions: (a) => { sessions = a || []; },
   setSeason: (s) => { if (s === 'auto') { seasonLock = false; seasonAt = -1e9; updateSeason(); } else { seasonLock = true; season = s; } },
   season: () => season,
-  setRes: (w, h) => { renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); sceneRT.setSize(w, h); post.setSize(w, h); W = w; H = h; },
+  setRes: (w, h) => { renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); sceneRT.setSize(w, h); post.setSize(w, h); reflRT.setSize(w >> 1, h >> 1); W = w; H = h; },
   // 量 GPU：每格畫完讀一個像素強迫同步；parts 可關掉 fog／post／leaves 看各自成本
   bench: (n = 30) => { const gl = renderer.getContext(), px = new Uint8Array(4); step(performance.now(), 1 / 30); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
     const t = performance.now(); for (let i = 0; i < n; i++) { step(performance.now(), 1 / 30); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); } return +((performance.now() - t) / n).toFixed(2); },
@@ -582,7 +731,7 @@ window.theme = {
   advance: (sec) => { for (let i = 0; i < sec * 30; i++) step(performance.now(), 1 / 30); },
   stats: { growMs, triTotal, meshes: barkMeshes.length * 2, proto: Object.fromEntries(Object.entries(PROTO).map(([k, a]) => [k, a.map((p) => p.cards)])) },
   shot: async (name = 'shot.png', w = 1920, h = 1080) => {
-    renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); sceneRT.setSize(w, h); post.setSize(w, h);
+    renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); sceneRT.setSize(w, h); post.setSize(w, h); reflRT.setSize(w >> 1, h >> 1);
     step(performance.now(), 0);
     const blob = await new Promise((r) => renderer.domElement.toBlob(r, name.endsWith('.jpg') ? 'image/jpeg' : 'image/png', 0.9));
     const st = await (await fetch('/_save/' + name, { method: 'PUT', body: blob })).status;

@@ -1,5 +1,5 @@
-"""開發用靜態伺服器：GET 跟 http.server 一樣；PUT /_save/<檔名> 把內容存到 docs/beech-wood/shots/（只收 .png/.jpg）。
-用法（在 worktree 根目錄）：python docs/beech-wood/devserver.py 5199
+"""開發用靜態伺服器：GET 跟 http.server 一樣；PUT /_save/<檔名> 把內容存到 docs/bald-cypress/shots/（只收 .png/.jpg）。
+用法（在 worktree 根目錄）：python docs/bald-cypress/devserver.py 5199
 """
 import os
 import re
@@ -7,7 +7,7 @@ import sys
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-SHOTS = os.path.join(ROOT, 'docs', 'beech-wood', 'shots')
+SHOTS = os.path.join(ROOT, 'docs', 'bald-cypress', 'shots')
 
 
 class H(SimpleHTTPRequestHandler):
