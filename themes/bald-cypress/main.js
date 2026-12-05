@@ -42,14 +42,14 @@ const L = new THREE.Vector3(Math.sin(SUN_AZ) * Math.cos(SUN_EL), Math.sin(SUN_EL
 //              ambK 陰影補光、hazeK 霧、shaftK 光束、snowG 地上／枝上積雪
 const SEASONS = {
   //           葉量   秋色  葉色（夏綠）                 逆光色              灰塵→雪
-  spring: { leaf: 0.85, aut: 0.0, col: [0.4, 0.68, 0.12], trans: [0.85, 1.0, 0.3], snow: 0, snowG: 0,
-            sunK: 0.95, sunT: [1, 1, 0.95], sunTm: 0.3, skyT: [0.78, 0.88, 0.8], skyTm: 0.45, skyK: 1.05, ambK: 1.7, hazeK: 1.2, shaftK: 0.75 },
-  summer: { leaf: 1.0, aut: 0.0, col: [0.11, 0.28, 0.08], trans: [0.55, 0.85, 0.15], snow: 0, snowG: 0,
-            sunK: 1.6, sunT: [1, 0.88, 0.66], sunTm: 0.4, skyT: [0.36, 0.56, 0.95], skyTm: 0.75, skyK: 0.9, ambK: 0.55, hazeK: 0.5, shaftK: 1.1 },
+  spring: { leaf: 0.85, aut: 0.0, col: [0.4, 0.68, 0.12], trans: [0.6, 0.85, 0.25], snow: 0, snowG: 0,
+            sunK: 0.95, sunT: [1, 1, 0.95], sunTm: 0.3, skyT: [0.6, 0.76, 0.95], skyTm: 0.7, skyK: 1.0, ambK: 1.15, hazeK: 0.7, shaftK: 0.32 },
+  summer: { leaf: 1.0, aut: 0.0, col: [0.11, 0.28, 0.08], trans: [0.28, 0.58, 0.1], snow: 0, snowG: 0,
+            sunK: 1.6, sunT: [1, 0.88, 0.66], sunTm: 0.4, skyT: [0.48, 0.66, 0.95], skyTm: 0.75, skyK: 0.95, ambK: 0.9, hazeK: 0.5, shaftK: 0.5 },
   autumn: { leaf: 0.9, aut: 1.0, col: [0.13, 0.36, 0.14], trans: [0.5, 0.82, 0.22], snow: 0, snowG: 0,
-            sunK: 1.15, sunT: [1, 0.8, 0.55], sunTm: 0.4, skyT: [0.85, 0.76, 0.62], skyTm: 0.45, skyK: 1.0, ambK: 1.45, hazeK: 1.1, shaftK: 1.0 },
+            sunK: 1.05, sunT: [1, 0.9, 0.78], sunTm: 0.4, skyT: [0.6, 0.74, 0.95], skyTm: 0.8, skyK: 1.0, ambK: 1.45, hazeK: 0.6, shaftK: 0.3 },
   winter: { leaf: 0.0, aut: 1.0, col: [0.13, 0.36, 0.14], trans: [0.5, 0.82, 0.22], snow: 1, snowG: 1,
-            sunK: 0.28, sunT: [0.85, 0.9, 1], sunTm: 0.5, skyT: [0.55, 0.6, 0.66], skyTm: 0.6, skyK: 0.34, ambK: 1.2, hazeK: 0.7, shaftK: 0.15 },
+            sunK: 0.28, sunT: [0.85, 0.9, 1], sunTm: 0.5, skyT: [0.62, 0.74, 0.9], skyTm: 0.75, skyK: 1.0, ambK: 1.2, hazeK: 0.7, shaftK: 0.15 },
 };
 const SNUM = ['leaf', 'aut', 'snow', 'snowG', 'sunK', 'sunTm', 'skyTm', 'skyK', 'ambK', 'hazeK', 'shaftK'];
 const SCOL = ['col', 'trans', 'sunT', 'skyT'];
@@ -75,7 +75,7 @@ const STATES = {
   idle:      { speed: 0.45, sun: 9,   sunC: '#fff1dc', haze: 0.014, patch: 0.5, wind: 0.35, dust: 1.0, amb: 1.0, skyC: '#b4cfcc' },
   thinking:  { speed: 0.28, sun: 6,   sunC: '#ffeedd', haze: 0.024, patch: 0.7, wind: 0.2,  dust: 0.7, amb: 1.05, skyC: '#d2d8d4' },
   working:   { speed: 0.7, sun: 11,  sunC: '#fff4e2', haze: 0.015, patch: 0.45, wind: 1.0, dust: 1.6, amb: 1.0, skyC: '#cddbd8' },
-  finishing: { speed: 0.4, sun: 10,  sunC: '#ffd9a0', haze: 0.016, patch: 0.5, wind: 0.4,  dust: 1.2, amb: 0.9, skyC: '#e2d6c0' },
+  finishing: { speed: 0.4, sun: 10,  sunC: '#ffe6c4', haze: 0.016, patch: 0.5, wind: 0.4,  dust: 1.2, amb: 0.9, skyC: '#c9d6de' },
   waiting:   { speed: 0.12, sun: 9,   sunC: '#fff1dc', haze: 0.014, patch: 0.5, wind: 0.0,  dust: 1.0, amb: 1.0, skyC: '#b4cfcc' },
   absent:    { speed: 0.22, sun: 2.2, sunC: '#9fb4e0', haze: 0.018, patch: 0.5, wind: 0.2,  dust: 0.5, amb: 0.35, skyC: '#3a4660' },
 };
@@ -123,12 +123,11 @@ const SUN_GLSL = /* glsl */`
     vec4 s = uSunMat * vec4(wp, 1.); vec3 q = s.xyz / s.w * .5 + .5;
     if (q.x < 0. || q.x > 1. || q.y < 0. || q.y > 1.) return .55;
     if (q.z > 1.) return 1.;
-    // 12 點旋轉圓盤取樣：光斑邊緣柔一點，不會出現方塊
-    float v = 0.; float r = 3.2 / 4096.;
-    float a0 = fract(sin(dot(wp.xz, vec2(12.9898, 78.233))) * 43758.5) * 6.283;
-    for (int i = 0; i < 12; i++) { float fi = float(i); float a = a0 + fi * 2.39996; float rr = r * sqrt((fi + .5) / 12.);
+    // 16 點固定圓盤取樣（不每像素亂轉：亂轉會在樹幹上變成胡椒雜點）；太陽有大小，樹冠下的光斑邊緣要糊
+    float v = 0.; float r = 7. / 4096.;
+    for (int i = 0; i < 16; i++) { float fi = float(i); float a = fi * 2.39996; float rr = r * sqrt((fi + .5) / 16.);
       v += step(q.z - bias, texture2D(uSunMap, q.xy + vec2(cos(a), sin(a)) * rr).r); }
-    return v / 12.;
+    return v / 16.;
   }
   float sunVis1(vec3 wp){
     vec4 s = uSunMat * vec4(wp, 1.); vec3 q = s.xyz / s.w * .5 + .5;
@@ -153,20 +152,41 @@ const barkMat = new THREE.ShaderMaterial({
       gl_Position = projectionMatrix * viewMatrix * w;
     }`,
   fragmentShader: /* glsl */`
-    uniform sampler2D tBark; uniform vec3 uL, uSunC, uAmb; uniform float uSnowG; ${SUN_GLSL}
+    uniform sampler2D tBark; uniform vec3 uL, uSunC, uAmb, cameraPos; uniform float uSnowG; ${SUN_GLSL}
     varying vec3 vW, vN; varying vec2 vUv; varying float vH;
     void main(){
       vec4 t = texture2D(tBark, vUv);
-      vec3 alb = vec3(.36, .21, .14) * (.45 + .9 * t.r);             // 紅褐、縱向纖維
+      // 外皮紅褐→風化灰褐（隨纖維帶亮度），剝落處紅橘內皮
+      // 大塊灰紅斑：低頻雜訊（每棵樹不同），風化灰褐 ↔ 紅褐
+      vec2 q = vUv * vec2(.9, .45) + vec2(vW.x * .37, vW.z * .29);
+      vec2 qi = floor(q), qf = fract(q); qf = qf * qf * (3. - 2. * qf);
+      float h00 = fract(sin(dot(qi, vec2(12.9, 78.2))) * 43758.5), h10 = fract(sin(dot(qi + vec2(1, 0), vec2(12.9, 78.2))) * 43758.5);
+      float h01 = fract(sin(dot(qi + vec2(0, 1), vec2(12.9, 78.2))) * 43758.5), h11 = fract(sin(dot(qi + vec2(1, 1), vec2(12.9, 78.2))) * 43758.5);
+      float wx = mix(mix(h00, h10, qf.x), mix(h01, h11, qf.x), qf.y);
+      vec3 outer = mix(vec3(.4, .18, .11), vec3(.34, .25, .21), smoothstep(.3, .9, wx) * .22 + smoothstep(.7, .95, t.r) * .15);
+      vec3 alb = mix(outer, vec3(.5, .2, .1), t.b * .5) * (.18 + 1.15 * t.r * t.r * 1.3);   // 溝更深、皮更亮
+      // 凹凸：沿圓周方向的明暗梯度當法線擾動（纖維帶的側面受光）
+      float b0 = texture2D(tBark, vUv, 2.).r, tr2 = texture2D(tBark, vUv + vec2(.015, 0.), 2.).r;   // 凹凸只用模糊層，近看才不會鋸齒閃
+      vec3 tg = normalize(cross(vec3(0., 1., 0.), normalize(vN)) + 1e-4);
       alb = mix(alb, vec3(.24, .28, .12), t.g * smoothstep(2.2, 0., vH) * .8);   // 樹腳苔
       alb *= mix(.45, 1., smoothstep(${WATER_Y.toFixed(2)}, 1.4, vW.y));          // 近水濕暗
-      vec3 n = normalize(vN);
+      vec3 n = normalize(normalize(vN) - tg * (tr2 - b0) * 4.);
+      alb = mix(alb, vec3(dot(alb, vec3(.4, .4, .2))) * vec3(1., .92, .86), uSnowG * .45);   // 冬天樹皮乾、偏灰褐
       // 冬：枝幹朝上那面積雪
       alb = mix(alb, vec3(.8, .83, .88), uSnowG * .75 * smoothstep(.6, .92, n.y + (t.r - .5) * .25) * smoothstep(2., 6., vH));   // 只有粗枝朝上那面積雪
       float nl = max(dot(n, uL), 0.);
       float vis = nl > 0. ? sunVis(vW, .0006) : 0.;
       float sky = .45 + .55 * (n.y * .5 + .5);
-      vec3 c = alb * (uSunC * nl * vis + uAmb * sky * .8);
+      // 地面／對面樹幹的暖色反彈（落羽松林下是紅褐針葉土），背光面才不會死藍
+      float bounce = .5 + .5 * max(0., -n.y) + .3 * (1. - abs(n.y));
+      vec3 ambW = mix(uAmb, vec3(length(uAmb)) * vec3(.62, .55, .5), .25);   // 樹幹背光面別被天光染成深藍
+      // 面向太陽那側天光多一點、背側少一點 → 看得出受光面；逆光時邊緣一圈暖亮（纖維透光）
+      vec2 nh = normalize(n.xz + 1e-4), lh = normalize(uL.xz);
+      float side = .42 + .58 * max(dot(nh, lh), -.2);
+      vec3 V = normalize(cameraPos - vW);
+      float rim = pow(1. - max(dot(normalize(vN), V), 0.), 6.) * pow(max(dot(-V, uL), 0.), 2.);
+      vec3 c = alb * (uSunC * nl * vis + (ambW * sky * .9 + vec3(.55, .36, .22) * length(uAmb) * bounce * .6) * side)
+             + alb * vec3(1., .7, .45) * uSunC * rim * sunVis1(vW + normalize(vN) * .3) * .9;   // 只在剪影邊、有日照時
       gl_FragColor = vec4(c, 1.);
     }`,
 });
@@ -176,7 +196,7 @@ const leafMat = new THREE.ShaderMaterial({
   side: THREE.DoubleSide,
   vertexShader: /* glsl */`
     attribute vec3 aHub; attribute vec4 aRnd; attribute float aTree;
-    uniform float uTime, uWind, uLeaf;
+    uniform float uTime, uWind, uLeaf; uniform vec3 cameraPos;
     varying vec3 vW, vN; varying vec2 vUv; varying vec4 vR; varying float vKeep, vTwig, vTree;
     // 留不留：外側、樹冠頂先落（冬天落光）
     void main(){
@@ -189,7 +209,9 @@ const leafMat = new THREE.ShaderMaterial({
       float a = uWind * (.18 * sin(uTime * (1.3 + aRnd.x * 1.4) + ph) + .1 * sin(uTime * 3.7 + ph * 2.));
       vec3 d = p - aHub; float ca = cos(a), sa = sin(a);
       d = vec3(d.x * ca - d.y * sa, d.x * sa + d.y * ca, d.z);
-      p = aHub + d * max(vKeep, vTwig);                                 // 其餘落葉：縮成點
+      // 離鏡頭 5 m 內的葉卡縮掉：近處只留枝，否則一張張大羽葉擋在鏡頭前像蕨葉
+      float near = smoothstep(2.5, 5.5, distance((modelMatrix * vec4(aHub, 1.)).xyz, cameraPos));
+      p = aHub + d * max(vKeep, vTwig) * near;                          // 其餘落葉：縮成點
       vec4 w = modelMatrix * vec4(p, 1.);
       float sw = max(0., aRnd.z - .3) * max(0., aRnd.z - .3) * uWind;
       w.x += sw * (sin(uTime * .6 + aTree * 7.) * .35 + sin(uTime * 1.7 + aTree * 3.) * .08) * 1.3;
@@ -214,7 +236,7 @@ const leafMat = new THREE.ShaderMaterial({
       float turn = clamp(uAut * 1.6 - (fract(vTree * 5.31) * .7 + (1. - vR.y) * .5 + r * .25) + .35, 0., 1.);
       vec3 green = uLeafCol * (.8 + .4 * r);
       // 落羽松秋冬：橘 → 磚紅 → 紅褐
-      vec3 yellow = mix(vec3(.85, .42, .09), vec3(.52, .17, .06), smoothstep(.35, 1.1, r + vR.y * .35));
+      vec3 yellow = mix(vec3(.46, .12, .045), vec3(.3, .08, .04), smoothstep(.35, 1.1, r + vR.y * .35));
       vec3 alb = mix(green, yellow, turn);
       alb *= .7 + .5 * t.r / .7;
       vec3 V = normalize(cameraPos - vW);
@@ -223,15 +245,16 @@ const leafMat = new THREE.ShaderMaterial({
       float front = max(dot(n, uL), 0.);
       float back = max(-dot(n, uL), 0.);                               // 光從背面打過來 → 透光
       float fwd = pow(max(dot(-V, uL), 0.), 3.);
-      vec3 trans = mix(uTransCol, alb * 1.5 + vec3(.12, .03, 0.), turn);
+      vec3 trans = mix(uTransCol, alb * 1.4 + vec3(.1, .0, 0.), turn);
       vec3 c = alb * uSunC * front * vis * .9
-             + trans * uSunC * back * vis * (.35 + 1.1 * fwd) * (.6 + .5 * t.r)
-             + alb * uAmb * (.16 + .34 * vR.y);
+             + trans * uSunC * back * vis * (.22 + .4 * fwd) * (.6 + .5 * t.r)
+             + alb * uAmb * (.3 + .45 * vR.y);
       gl_FragColor = vec4(c, 1.);
     }`,
 });
 const camPosU = new THREE.Vector3();          // 畫倒影時換成鏡像相機位置
 leafMat.uniforms.cameraPos = { value: camPosU };
+barkMat.uniforms.cameraPos = { value: camPosU };
 
 // 太陽深度圖用：只做鏤空
 const depthBark = new THREE.ShaderMaterial({
@@ -447,9 +470,15 @@ const skyMat = new THREE.ShaderMaterial({
   vertexShader: 'varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.); gl_Position = p.xyww; }',
   fragmentShader: /* glsl */`uniform vec3 uL, uSunC, uSkyC; varying vec3 vD;
     void main(){ vec3 d = normalize(vD); float mu = dot(d, uL);
-      vec3 c = uSkyC * (1.1 - .35 * max(d.y, 0.));
-      c += uSunC * (pow(max(mu, 0.), 14.) * .3 + pow(max(mu, 0.), 96.) * 1.);
-      c += uSunC * smoothstep(.9994, .9997, mu) * 40.;
+      // 地平線淡、天頂深藍（uSkyC 當地平線色，天頂往藍偏）；太陽附近才淡白
+      float up = clamp(d.y, 0., 1.);
+      float lum = dot(uSkyC, vec3(.3, .55, .15));
+      vec3 hor = max(mix(vec3(lum), uSkyC, 2.2), 0.) * 1.05;               // 加飽和：晴天藍
+      vec3 zen = lum * vec3(.22, .52, 1.3);
+      vec3 c = mix(hor, zen, pow(up, .5));
+      c = mix(uSkyC * vec3(.78, .9, .86), c, smoothstep(.0, .3, up));   // 地平線一帶：遠林的藍綠霧，不是平的藍布
+      c += uSunC * (pow(max(mu, 0.), 24.) * .08 + pow(max(mu, 0.), 200.) * .5);
+      c += uSunC * (smoothstep(.9994, .9997, mu) * 8. + pow(max(mu, 0.), 2000.) * .6);   // 一顆太陽＋一圈柔光，不要碎成一團白點
       gl_FragColor = vec4(c, 1.); }`,
 });
 const sky = new THREE.Mesh(new THREE.SphereGeometry(300, 32, 16), skyMat);
@@ -508,14 +537,16 @@ const moteMat = new THREE.ShaderMaterial({
       float tw = .55 + .45 * sin(uTime * (2. + aR * 5.) + aR * 60.);     // 翻滾閃爍
       float edge = smoothstep(0., 3., rel.z) * smoothstep(0., 3., uBox.z - rel.z) * smoothstep(0., 3., rel.x) * smoothstep(0., 3., uBox.x - rel.x);
       float on = step(aR, .5 * uDust + uSnow);
-      vec3 dust = uSunC * lit * (.02 + .5 * fwd) * tw;
-      vec3 snow = (uAmb * .5 + uSunC * lit * (.05 + .2 * fwd)) * .6;
+      vec3 dust = uSunC * lit * (.008 + .22 * fwd) * tw;
+      vec3 snow = (uAmb * .5 + uSunC * lit * (.05 + .2 * fwd)) * .4;
       vC = mix(dust, snow, uSnow) * edge * on; vA = 1.;
       vec4 mv = viewMatrix * vec4(w, 1.);
-      gl_PointSize = mix(1.6 + aR * 1.6, 3.5 + aR * 4.5, uSnow) * uPx * 6. / max(1., -mv.z) * 3.;
+      // 近鏡頭的不畫（否則糊成大光圈，像第二顆太陽／鏡頭水滴）；點大小有上限
+      vC *= smoothstep(1.2, 3.5, -mv.z);
+      gl_PointSize = min(mix(1. + aR, 1.6 + aR * 1.6, uSnow) * uPx * 6. / max(1., -mv.z) * 3., mix(3., 5., uSnow) * uPx);
       gl_Position = projectionMatrix * mv;
     }`,
-  fragmentShader: 'varying vec3 vC; void main(){ vec2 d = gl_PointCoord - .5; float a = smoothstep(.5, .1, length(d)); gl_FragColor = vec4(vC * a, 1.); }',
+  fragmentShader: 'varying vec3 vC; void main(){ vec2 d = gl_PointCoord - .5; float a = smoothstep(.5, .3, length(d)); gl_FragColor = vec4(vC * a, 1.); }',
 });
 moteMat.uniforms.cameraPos = { value: camPosU };
 const motes = new THREE.Points(moteGeo, moteMat); motes.frustumCulled = false; scene.add(motes);
@@ -556,9 +587,9 @@ const fogMat = new THREE.ShaderMaterial({
       vec4 v = uInvProj * vec4(vUv * 2. - 1., zb * 2. - 1., 1.); v /= v.w;
       vec3 vp = (uCamW * vec4(v.xyz, 1.)).xyz;
       vec3 rd = normalize(vp - uCamPos);
-      float dist = zb >= 1. ? 110. : min(length(vp - uCamPos), 110.);
+      float dist = zb >= 1. ? mix(110., 18., smoothstep(.0, .45, rd.y)) : min(length(vp - uCamPos), 110.);   // 天空：平視方向霧濃（遠林融進藍霧），抬頭才是乾淨藍天   // 天空少蓋一點霧，藍才透得出來
       float mu = dot(rd, uL);
-      float ph = mix(hg(mu, .72), 1. / (4. * 3.14159), .25) * 4. * 3.14159;   // 歸一成平均 1
+      float ph = mix(hg(mu, .45), 1. / (4. * 3.14159), .35) * 4. * 3.14159;   // 歸一成平均 1
       float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))) + uFrame * .618);
       // 非均勻步長：近處密
       float T = 1.; vec3 ins = vec3(0.);
@@ -571,7 +602,7 @@ const fogMat = new THREE.ShaderMaterial({
         vec3 p = uCamPos + rd * tt;
         float d = dens(p);
         float lit = sunVis1(p);
-        vec3 s = (uSunC * lit * ph * .05 * uShaft + uAmb * .2) * d;
+        vec3 s = (uSunC * lit * ph * .05 * uShaft + uSkyC * .35) * d;   // 空氣帶天藍，不是黃白
         float a = exp(-d * ds);
         ins += T * s * (1. - a) / max(d, 1e-5);
         T *= a;
@@ -583,11 +614,11 @@ const fogScene = new THREE.Scene();
 { const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), fogMat); m.frustumCulled = false; fogScene.add(m); }
 const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
-const SHAFT = num('shaft', 2.6);
+const SHAFT = num('shaft', 1.7);
 
 // ── 後製 ──
 const POST_ON = Q.get('post') !== '0';
-const post = createPost(renderer, { tone: 'aces', exposure: 0.7, bloom: 0.24, threshold: 1.6, warm: 0.12, cool: 0.42, lens: num('lens', 0.6), vignette: 0.18, grain: 0.03, sat: 0.92, contrast: 1.08 });
+const post = createPost(renderer, { tone: 'aces', exposure: 0.7, bloom: 0.24, threshold: 1.6, warm: 0.05, cool: 0.2, lens: num('lens', 0.6), vignette: 0.18, grain: 0.012, sat: 1.05, contrast: 1.08 });
 
 // ── 尺寸 ──
 let W = 1, H = 1;
