@@ -20,7 +20,8 @@ const camera = new THREE.PerspectiveCamera(62, 16 / 9, 0.1, 400);
 
 // ── 世界設定 ──
 const STRIP = 18;                 // 一段林子的長度（m），前後複製
-const STRIPS = [-1, 0, 1, 2, 3, 4, 5, 6];   // 段 k 佔 z ∈ (-(k+1)·18, -k·18]
+const STRIPS = [-1, 0, 1, 2, 3, 4, 5, 6, 7];   // 多一段：鏡頭每兩段（SPAN）才跳回
+const SPAN = 2 * STRIP;            // 排法週期   // 段 k 佔 z ∈ (-(k+1)·18, -k·18]
 const HALFW = 34;                 // 左邊林子寬
 const LANE = 1.3;                 // 小路半寬
 const ROW = 2.5;                  // 小路兩旁那排樹離中線
@@ -288,39 +289,34 @@ const growMs = performance.now() - t0;
 // ── 一段的配置（z 方向首尾相接）──
 // 左：小路兩旁、再往左一排（整齊行道樹，間距 4.5 m）＋左邊林子；右：一排行道樹 → 草地 → 岸 → 水裡的樹（帶膝根）→ 對岸林
 function layout() {
-  const R = rng(num('seed', 6));   // 6：打亂排列後太陽仍露在葉縫（4–9 試過）
+  // 排法週期 SPAN＝兩段（36 m）：同一份排法每 18 m 複製一次會在縱深上一段段重複，看起來像種成格子
+  const R = rng(num('seed', 6));
   const pts = [];
-  const dz = (a, b) => { let d = Math.abs(a - b) % STRIP; return Math.min(d, STRIP - d); };
+  const dz = (a, b) => { let d = Math.abs(a - b) % SPAN; return Math.min(d, SPAN - d); };
   const far = (x, z, r) => pts.every((p) => Math.hypot(p.x - x, dz(p.z, z)) > r);
-  const add = (kind, x, z, o = {}) => pts.push({ kind, x, z: ((z % STRIP) + STRIP) % STRIP, ...o });
-  // 行道樹三排
-  // 不要種成格線：間距 2.8–6.5 m 隨機，往路外側抖得多、往小徑抖得少（小徑保持淨空），偶爾兩棵靠很近
-  for (const [x0, off, kindP] of [[-ROW, 0, 0.85], [-ROW - 4.2, 2.25, 0.6], [ROW, 1.1, 0.85]]) {
-    const out = Math.sign(x0);
-    for (let z = off + R() * 2; z < off + STRIP - 2.4; z += R() < 0.2 ? 1.6 + R() * 1.2 : 2.8 + R() * 3.7)
-      add(R() < kindP ? 'tall' : 'middle', x0 + out * (R() * 1.9 - 0.3), z);
-  }
+  const add = (kind, x, z, o = {}) => pts.push({ kind, x, z: ((z % SPAN) + SPAN) % SPAN, ...o });
+  const scatter = (n, test, gen, r, kindP, o) => {
+    for (let i = 0, got = 0; i < 4000 && got < n; i++) {
+      const [x, z] = gen(); if (!far(x, z, r)) continue;
+      add(R() < kindP ? 'tall' : 'middle', x, z, o); got++;
+      if (R() < 0.22) {                                            // 偶爾兩棵成叢
+        const a = R() * 6.28, d = 1.1 + R() * 0.6, x2 = x + Math.cos(a) * d, z2 = z + Math.sin(a) * d;
+        if (test(x2)) { add(R() < kindP ? 'tall' : 'middle', x2, z2, o); got++; }
+      }
+    }
+  };
+  // 小路兩旁：不分排，帶狀散布（小路 |x| < ROW - 0.3 保持淨空）
+  scatter(16, (x) => x < -ROW + 0.3 && x > -ROW - 7, () => [-ROW + 0.2 - R() * 6.8, R() * SPAN], 2.4, 0.75);
+  scatter(8, (x) => x > ROW - 0.3 && x < ROW + 2.6, () => [ROW - 0.2 + R() * 2.6, R() * SPAN], 2.4, 0.85);
   // 左邊林子
-  for (let i = 0; i < 3000 && pts.filter((p) => p.x < -9).length < 18; i++) {
-    const x = -9.5 - R() * (HALFW - 9.5), z = R() * STRIP;
-    if (!far(x, z, 4.6)) continue;
-    add(R() < 0.6 ? 'tall' : 'middle', x, z);
-  }
+  scatter(36, () => false, () => [-9.5 - R() * (HALFW - 9.5), R() * SPAN], 4.2, 0.6);
   // 水裡和岸邊的樹（帶膝根）
-  for (let i = 0; i < 3000 && pts.filter((p) => p.knee).length < 9; i++) {
-    const z = R() * STRIP, x = shore(z) - 0.8 + R() * 22;
-    if (!far(x, z, 5.5)) continue;
-    add(R() < 0.6 ? 'tall' : 'middle', x, z, { knee: true });
-  }
+  scatter(18, () => false, () => { const z = R() * SPAN; return [shore(z) - 0.8 + R() * 22, z]; }, 5.2, 0.6, { knee: true });
   // 對岸
-  for (let i = 0; i < 3000 && pts.filter((p) => p.x > FAR - 2).length < 14; i++) {
-    const x = FAR + 1 + R() * 18, z = R() * STRIP;
-    if (!far(x, z, 4.2)) continue;
-    add(R() < 0.5 ? 'tall' : 'middle', x, z);
-  }
+  scatter(28, () => false, () => [FAR + 1 + R() * 18, R() * SPAN], 4.0, 0.5);
   // 小樹：左邊林下
-  for (let i = 0; i < 2000 && pts.filter((p) => p.kind === 'sapling').length < 14; i++) {
-    const x = -ROW - 1.5 - R() * 18, z = R() * STRIP;
+  for (let i = 0; i < 3000 && pts.filter((p) => p.kind === 'sapling').length < 28; i++) {
+    const x = -ROW - 1.5 - R() * 18, z = R() * SPAN;
     if (!far(x, z, 2.2)) continue;
     add('sapling', x, z);
   }
@@ -365,9 +361,10 @@ for (const k of STRIPS) for (const left of [true, false]) {
   const bark = [], leaves = [];
   for (const p of LAYOUT) {
     if ((p.x < 1.5) !== left) continue;
+    if (Math.floor(p.z / STRIP) !== (((k % 2) + 2) % 2)) continue;   // 這段用排法的哪一半
     if (p.kind === 'sapling' && k > 3) continue;                  // 遠處小樹看不到
     const pr = PROTO[p.kind][p.proto];
-    const mat = new THREE.Matrix4().compose(new THREE.Vector3(p.x, groundY(p.x, p.z), -k * STRIP - p.z),
+    const mat = new THREE.Matrix4().compose(new THREE.Vector3(p.x, groundY(p.x, p.z), -(k - (((k % 2) + 2) % 2)) * STRIP - p.z),
       new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.rot), new THREE.Vector3(p.s, p.s, p.s));
     bark.push({ geo: pr.bark, mat, seed: p.seed }); leaves.push({ geo: pr.leaves, mat, seed: p.seed });
     if (p.knee) bark.push({ geo: KNEES[p.kp], mat, seed: p.seed });
@@ -674,8 +671,8 @@ function step(now, dt) {
   U.uLeaf.value = seas.leaf; U.uAut.value = seas.aut; U.uLeafCol.value.copy(seas.col); U.uTransCol.value.copy(seas.trans);
   U.uSnowG.value = seas.snowG;
 
-  // 鏡頭：沿小路往前走，微微抬頭看太陽，每 18 m 跳回（畫面一樣）
-  const z = -(walk % STRIP);
+  // 鏡頭：沿小路往前走，微微抬頭看太陽，每 36 m（SPAN）跳回（畫面一樣）
+  const z = -(walk % SPAN);
   const bob = Math.sin(walk * Math.PI * 0.8) * 0.01 * Math.min(1, cur.speed * 1.5);   // 很輕的步伐起伏
   camera.position.set(-0.4 + Math.sin(clk * 0.07) * 0.25, 1.65 + bob, z);
   // 四季都仰 27°、偏右 10°：看樹幹和樹冠，不拍地面（用戶定 2026-12-05）
