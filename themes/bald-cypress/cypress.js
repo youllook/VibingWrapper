@@ -177,7 +177,7 @@ export function growTree(kind, seed) {
     }
     for (let i = 0; i < pts.length - 1; i++) for (let k = 0; k < sides; k++) {
       const a = base + i * (sides + 1) + k, b = a + sides + 1;
-      bark.idx.push(a, b, a + 1, a + 1, b, b + 1);
+      bark.idx.push(a, a + 1, b, a + 1, b + 1, b);   // 逆時針朝外：原本繞向反了，畫出來的是管子內側的後半圈（法線朝太陽 → 逆光下樹幹反而全亮）
     }
   }
 

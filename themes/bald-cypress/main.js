@@ -13,7 +13,7 @@ const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'h
 renderer.setPixelRatio(1);
 renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
 document.body.appendChild(renderer.domElement);
-const RES = num('res', 0.5);
+const RES = num('res', 0.75);   // 0.5 在 1080p 桌面會糊；0.75 實測跟 0.5 同成本（約 7.8 ms），1.0 約 11.4 ms（2026-12-07）
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, 16 / 9, 0.1, 400);
@@ -42,8 +42,8 @@ const L = new THREE.Vector3(Math.sin(SUN_AZ) * Math.cos(SUN_EL), Math.sin(SUN_EL
 //              ambK 陰影補光、hazeK 霧、shaftK 光束、snowG 地上／枝上積雪
 const SEASONS = {
   //           葉量   秋色  葉色（夏綠）                 逆光色              灰塵→雪
-  spring: { leaf: 0.85, aut: 0.0, col: [0.4, 0.68, 0.12], trans: [0.6, 0.85, 0.25], snow: 0, snowG: 0,
-            sunK: 0.95, sunT: [1, 1, 0.95], sunTm: 0.3, skyT: [0.6, 0.76, 0.95], skyTm: 0.7, skyK: 0.88, ambK: 1.05, hazeK: 0.7, shaftK: 0.32 },
+  spring: { leaf: 0.85, aut: 0.0, col: [0.22, 0.64, 0.13], trans: [0.42, 0.86, 0.28], snow: 0, snowG: 0,
+            sunK: 0.95, sunT: [1, 1, 0.95], sunTm: 0.3, skyT: [0.42, 0.72, 0.95], skyTm: 0.7, skyK: 0.88, ambK: 1.05, hazeK: 0.7, shaftK: 0.32 },
   summer: { leaf: 1.0, aut: 0.0, col: [0.11, 0.28, 0.08], trans: [0.28, 0.58, 0.1], snow: 0, snowG: 0,
             sunK: 1.6, sunT: [1, 0.88, 0.66], sunTm: 0.4, skyT: [0.48, 0.66, 0.95], skyTm: 0.75, skyK: 0.95, ambK: 0.9, hazeK: 0.5, shaftK: 0.5 },
   autumn: { leaf: 0.9, aut: 1.0, col: [0.13, 0.36, 0.14], trans: [0.5, 0.82, 0.22], snow: 0, snowG: 0,
@@ -152,7 +152,7 @@ const barkMat = new THREE.ShaderMaterial({
       gl_Position = projectionMatrix * viewMatrix * w;
     }`,
   fragmentShader: /* glsl */`
-    uniform sampler2D tBark; uniform vec3 uL, uSunC, uAmb, cameraPos; uniform float uSnowG; ${SUN_GLSL}
+    uniform sampler2D tBark; uniform vec3 uL, uSunC, uAmb, uSkyC, cameraPos; uniform float uSnowG; ${SUN_GLSL}
     varying vec3 vW, vN; varying vec2 vUv; varying float vH;
     void main(){
       vec4 t = texture2D(tBark, vUv);
@@ -184,9 +184,11 @@ const barkMat = new THREE.ShaderMaterial({
       vec2 nh = normalize(n.xz + 1e-4), lh = normalize(uL.xz);
       float side = .42 + .58 * max(dot(nh, lh), -.2);
       vec3 V = normalize(cameraPos - vW);
-      float rim = smoothstep(.82, .97, 1. - abs(dot(normalize(vN), V))) * pow(max(dot(-V, uL), 0.), 4.);   // 只有剪影邊一條細亮線
-      vec3 c = alb * (uSunC * nl * vis + (ambW * sky * .55 + vec3(.55, .36, .22) * length(uAmb) * bounce * .3) * side)   // 逆光：朝鏡頭那面要暗下來
-             + alb * vec3(1., .7, .45) * uSunC * rim * sunVis1(vW + normalize(vN) * .3) * .25;   // 只在剪影邊、有日照時
+      float rim = smoothstep(.72, .97, 1. - abs(dot(normalize(vN), V))) * pow(max(dot(-V, uL), 0.), 2.);   // 剪影邊一條亮線（纖維透光）
+      // 逆光：朝鏡頭那面沒有直射，靠林中散射光撐住（跟日光強度成比例；天光 uAmb 只有日光的幾十分之一，單靠它樹幹會變黑剪影）
+      vec3 fill = (ambW * sky * .55 + vec3(.55, .36, .22) * length(uAmb) * bounce * .3) * side + mix(uSkyC, vec3(.62, .5, .4), .5) * length(uSunC) * .05 * (.6 + .4 * bounce);
+      vec3 c = alb * (uSunC * nl * vis + fill)
+             + alb * vec3(1., .7, .45) * uSunC * rim * sunVis1(vW + normalize(vN) * .3) * .9;   // 只在剪影邊、有日照時
       gl_FragColor = vec4(c, 1.);
     }`,
 });
@@ -474,9 +476,10 @@ const skyMat = new THREE.ShaderMaterial({
       float up = clamp(d.y, 0., 1.);
       float lum = dot(uSkyC, vec3(.3, .55, .15));
       vec3 hor = max(mix(vec3(lum), uSkyC, 2.2), 0.) * 1.05;               // 加飽和：晴天藍
-      vec3 zen = lum * vec3(.22, .52, 1.3);
+      vec3 zen = lum * vec3(.1, .55, 1.3);
       vec3 c = mix(hor, zen, pow(up, .5));
       c = mix(uSkyC * vec3(.78, .9, .86), c, smoothstep(.0, .3, up));   // 地平線一帶：遠林的藍綠霧，不是平的藍布
+      c *= ${num('skyk', 1.6).toFixed(3)};
       c += uSunC * (pow(max(mu, 0.), 24.) * .08 + pow(max(mu, 0.), 200.) * .5);
       c += uSunC * (smoothstep(.9994, .9997, mu) * 8. + pow(max(mu, 0.), 2000.) * .6);   // 一顆太陽＋一圈柔光，不要碎成一團白點
       gl_FragColor = vec4(c, 1.); }`,
@@ -618,7 +621,7 @@ const SHAFT = num('shaft', 1.7);
 
 // ── 後製 ──
 const POST_ON = Q.get('post') !== '0';
-const post = createPost(renderer, { tone: 'aces', exposure: num('exposure', 0.5), bloom: 0.24, threshold: 1.6, warm: 0.05, cool: 0.2, lens: num('lens', 0.6), vignette: 0.18, grain: 0.012, sat: 1.05, contrast: 1.08 });
+const post = createPost(renderer, { tone: 'aces', exposure: num('exposure', 0.5), bloom: 0.24, threshold: 1.6, warm: num('warm', 0.05), cool: 0.2, lens: num('lens', 0.6), vignette: 0.18, grain: 0.012, sat: num('sat', 1.2), contrast: 1.08 });
 
 // ── 尺寸 ──
 let W = 1, H = 1;
