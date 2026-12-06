@@ -476,9 +476,10 @@ const skyMat = new THREE.ShaderMaterial({
       float up = clamp(d.y, 0., 1.);
       float lum = dot(uSkyC, vec3(.3, .55, .15));
       vec3 hor = max(mix(vec3(lum), uSkyC, 2.2), 0.) * 1.05;               // 加飽和：晴天藍
-      vec3 zen = lum * vec3(.22, .52, 1.3);
+      vec3 zen = lum * vec3(.1, .55, 1.3);
       vec3 c = mix(hor, zen, pow(up, .5));
       c = mix(uSkyC * vec3(.78, .9, .86), c, smoothstep(.0, .3, up));   // 地平線一帶：遠林的藍綠霧，不是平的藍布
+      c *= ${num('skyk', 1.6).toFixed(3)};
       c += uSunC * (pow(max(mu, 0.), 24.) * .08 + pow(max(mu, 0.), 200.) * .5);
       c += uSunC * (smoothstep(.9994, .9997, mu) * 8. + pow(max(mu, 0.), 2000.) * .6);   // 一顆太陽＋一圈柔光，不要碎成一團白點
       gl_FragColor = vec4(c, 1.); }`,
@@ -620,7 +621,7 @@ const SHAFT = num('shaft', 1.7);
 
 // ── 後製 ──
 const POST_ON = Q.get('post') !== '0';
-const post = createPost(renderer, { tone: 'aces', exposure: num('exposure', 0.5), bloom: 0.24, threshold: 1.6, warm: 0.05, cool: 0.2, lens: num('lens', 0.6), vignette: 0.18, grain: 0.012, sat: 1.05, contrast: 1.08 });
+const post = createPost(renderer, { tone: 'aces', exposure: num('exposure', 0.5), bloom: 0.24, threshold: 1.6, warm: num('warm', 0.05), cool: 0.2, lens: num('lens', 0.6), vignette: 0.18, grain: 0.012, sat: num('sat', 1.2), contrast: 1.08 });
 
 // ── 尺寸 ──
 let W = 1, H = 1;
