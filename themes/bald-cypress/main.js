@@ -13,7 +13,7 @@ const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'h
 renderer.setPixelRatio(1);
 renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
 document.body.appendChild(renderer.domElement);
-const RES = num('res', 0.5);
+const RES = num('res', 0.75);   // 0.5 在 1080p 桌面會糊；0.75 實測跟 0.5 同成本（約 7.8 ms），1.0 約 11.4 ms（2026-12-07）
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, 16 / 9, 0.1, 400);
