@@ -288,14 +288,17 @@ const growMs = performance.now() - t0;
 // ── 一段的配置（z 方向首尾相接）──
 // 左：小路兩旁、再往左一排（整齊行道樹，間距 4.5 m）＋左邊林子；右：一排行道樹 → 草地 → 岸 → 水裡的樹（帶膝根）→ 對岸林
 function layout() {
-  const R = rng(num('seed', 3));
+  const R = rng(num('seed', 6));   // 6：打亂排列後太陽仍露在葉縫（4–9 試過）
   const pts = [];
   const dz = (a, b) => { let d = Math.abs(a - b) % STRIP; return Math.min(d, STRIP - d); };
   const far = (x, z, r) => pts.every((p) => Math.hypot(p.x - x, dz(p.z, z)) > r);
   const add = (kind, x, z, o = {}) => pts.push({ kind, x, z: ((z % STRIP) + STRIP) % STRIP, ...o });
   // 行道樹三排
+  // 不要種成格線：間距 2.8–6.5 m 隨機，往路外側抖得多、往小徑抖得少（小徑保持淨空），偶爾兩棵靠很近
   for (const [x0, off, kindP] of [[-ROW, 0, 0.85], [-ROW - 4.2, 2.25, 0.6], [ROW, 1.1, 0.85]]) {
-    for (let i = 0; i < 4; i++) add(R() < kindP ? 'tall' : 'middle', x0 + (R() - 0.5) * 0.5, off + i * 4.5 + (R() - 0.5) * 0.6);
+    const out = Math.sign(x0);
+    for (let z = off + R() * 2; z < off + STRIP - 2.4; z += R() < 0.2 ? 1.6 + R() * 1.2 : 2.8 + R() * 3.7)
+      add(R() < kindP ? 'tall' : 'middle', x0 + out * (R() * 1.9 - 0.3), z);
   }
   // 左邊林子
   for (let i = 0; i < 3000 && pts.filter((p) => p.x < -9).length < 18; i++) {
@@ -321,7 +324,7 @@ function layout() {
     if (!far(x, z, 2.2)) continue;
     add('sapling', x, z);
   }
-  pts.forEach((p, i) => { p.proto = (R() * PROTO[p.kind].length) | 0; p.rot = R() * 6.28; p.s = 0.9 + R() * 0.2; p.seed = R(); p.i = i; p.kp = (R() * KNEES.length) | 0; });
+  pts.forEach((p, i) => { p.proto = (R() * PROTO[p.kind].length) | 0; p.rot = R() * 6.28; p.s = 0.8 + R() * 0.35; p.seed = R(); p.i = i; p.kp = (R() * KNEES.length) | 0; });
   return pts;
 }
 const LAYOUT = layout();
