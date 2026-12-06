@@ -152,7 +152,7 @@ const barkMat = new THREE.ShaderMaterial({
       gl_Position = projectionMatrix * viewMatrix * w;
     }`,
   fragmentShader: /* glsl */`
-    uniform sampler2D tBark; uniform vec3 uL, uSunC, uAmb, cameraPos; uniform float uSnowG; ${SUN_GLSL}
+    uniform sampler2D tBark; uniform vec3 uL, uSunC, uAmb, uSkyC, cameraPos; uniform float uSnowG; ${SUN_GLSL}
     varying vec3 vW, vN; varying vec2 vUv; varying float vH;
     void main(){
       vec4 t = texture2D(tBark, vUv);
@@ -184,9 +184,11 @@ const barkMat = new THREE.ShaderMaterial({
       vec2 nh = normalize(n.xz + 1e-4), lh = normalize(uL.xz);
       float side = .42 + .58 * max(dot(nh, lh), -.2);
       vec3 V = normalize(cameraPos - vW);
-      float rim = smoothstep(.82, .97, 1. - abs(dot(normalize(vN), V))) * pow(max(dot(-V, uL), 0.), 4.);   // 只有剪影邊一條細亮線
-      vec3 c = alb * (uSunC * nl * vis + (ambW * sky * .55 + vec3(.55, .36, .22) * length(uAmb) * bounce * .3) * side)   // 逆光：朝鏡頭那面要暗下來
-             + alb * vec3(1., .7, .45) * uSunC * rim * sunVis1(vW + normalize(vN) * .3) * .25;   // 只在剪影邊、有日照時
+      float rim = smoothstep(.72, .97, 1. - abs(dot(normalize(vN), V))) * pow(max(dot(-V, uL), 0.), 2.);   // 剪影邊一條亮線（纖維透光）
+      // 逆光：朝鏡頭那面沒有直射，靠林中散射光撐住（跟日光強度成比例；天光 uAmb 只有日光的幾十分之一，單靠它樹幹會變黑剪影）
+      vec3 fill = (ambW * sky * .55 + vec3(.55, .36, .22) * length(uAmb) * bounce * .3) * side + mix(uSkyC, vec3(.62, .5, .4), .5) * length(uSunC) * .05 * (.6 + .4 * bounce);
+      vec3 c = alb * (uSunC * nl * vis + fill)
+             + alb * vec3(1., .7, .45) * uSunC * rim * sunVis1(vW + normalize(vN) * .3) * .9;   // 只在剪影邊、有日照時
       gl_FragColor = vec4(c, 1.);
     }`,
 });
