@@ -43,7 +43,7 @@ const L = new THREE.Vector3(Math.sin(SUN_AZ) * Math.cos(SUN_EL), Math.sin(SUN_EL
 const SEASONS = {
   //           葉量   秋色  葉色（夏綠）                 逆光色              灰塵→雪
   spring: { leaf: 0.85, aut: 0.0, col: [0.22, 0.64, 0.13], trans: [0.42, 0.86, 0.28], snow: 0, snowG: 0,
-            sunK: 0.95, sunT: [1, 1, 0.95], sunTm: 0.3, skyT: [0.6, 0.76, 0.95], skyTm: 0.7, skyK: 0.88, ambK: 1.05, hazeK: 0.7, shaftK: 0.32 },
+            sunK: 0.95, sunT: [1, 1, 0.95], sunTm: 0.3, skyT: [0.42, 0.72, 0.95], skyTm: 0.7, skyK: 0.88, ambK: 1.05, hazeK: 0.7, shaftK: 0.32 },
   summer: { leaf: 1.0, aut: 0.0, col: [0.11, 0.28, 0.08], trans: [0.28, 0.58, 0.1], snow: 0, snowG: 0,
             sunK: 1.6, sunT: [1, 0.88, 0.66], sunTm: 0.4, skyT: [0.48, 0.66, 0.95], skyTm: 0.75, skyK: 0.95, ambK: 0.9, hazeK: 0.5, shaftK: 0.5 },
   autumn: { leaf: 0.9, aut: 1.0, col: [0.13, 0.36, 0.14], trans: [0.5, 0.82, 0.22], snow: 0, snowG: 0,
