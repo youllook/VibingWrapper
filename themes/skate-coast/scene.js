@@ -332,7 +332,14 @@ const integ = createIntegrate(renderer, INTEG ? { wrap: 0.35, wrapRadius: 10, so
 integ.setSize(innerWidth, innerHeight);
 const contact = createContactShadow({ radius: 0.28, stretch: 2.4, opacity: 0.65, softness: 0.75 }), ROAD_N = new THREE.Vector3(0, 1, -G).normalize();
 if (INTEG) scene.add(contact.mesh);
-const sim = { t: 0, dist: +(q.get('d') || 0), v: q.get('v') != null ? SPEED : states.cur.speed, ph: 0, lean: 0, pushT: 5 };
+const sim = { t: 0, dist: +(q.get('d') || 0), v: q.get('v') != null ? SPEED : states.cur.speed, ph: 0, lean: 0, pushT: 0.5, rel: 0, relV: 0, vc: 0, base: 0 };
+sim.vc = sim.base = sim.v;
+// 她在畫面裡的前後（2026-12-10 用戶：踢之前要慢下來、踢出去要衝遠一點）：
+// rel＝她比平常位置往前多少公尺，看「現在比平常巡航快或慢多少」：滑行掉速時慢慢靠近鏡頭，蹬出去拉開。
+// 平常巡航＝目標速度的 CRUISE 倍（跟著目標慢慢變，換狀態時不會甩出去）；rel 有上下限，再用彈簧追過去。鏡頭速度由 rel 反推。
+const CRUISE = 0.93, REL_GAIN = 1.5, REL_LO = -0.9, REL_HI = 1.3, REL_W = 1.1;
+// 滑行：沒蹬就慢慢掉到目標的 COAST 倍；掉到 KICK 倍以下就蹬；蹬地把速度推回目標的 PEAK 倍
+const COAST = 0.8, KICK = 0.87, PEAK = 1.08;
 const MIRROR = q.get('mirror') !== '0';   // 鏡像：她面向海（goofy），不在時才走得到海側的護欄坐下
 const STILL = !!q.get('still'), tmp = new THREE.Vector3(), o3 = new THREE.Object3D();
 // 受光的近景（路、草地、護欄）在黃昏時也乘一層，草地的黃綠才壓得下來
@@ -345,14 +352,22 @@ function tick(dt) {
   // 速度：下坡自己滑，起步與偶爾補一腳用蹬的；停下來用腳煞；坐在護欄上時要先站起來才走
   const goal = st.off ? 0 : (q.get('v') != null ? SPEED : c.speed), cruising = goal > 0.1;
   let braking = false;
-  if (cruising) {
-    sim.pushT -= dt * (c.tuck < 0.3 ? 1 : 0);
+  if (cruising && c.tuck >= 0.3) {   // 蹲低衝坡：靠重力，不蹬
+    sim.v += (goal - sim.v) * k(goal > sim.v ? 0.22 : 0.5);
+  } else if (cruising) {
     if (sim.v < goal * 0.5 && goal > sim.v + 0.5) skater.startPush(3);
-    else if (sim.pushT <= 0 && c.tuck < 0.3) { skater.startPush(2); sim.pushT = 10 + rnd() * 6; }
-    sim.v += (goal - sim.v) * k(goal > sim.v ? 0.22 + 1.1 * st.drive : 0.5) + st.drive * 0.5 * dt;
-  } else { braking = sim.v > 0.3; sim.v = Math.max(0, sim.v - (1.2 + 0.35 * sim.v) * dt * (sim.v > 0.3 ? 1 : 0.5)); sim.pushT = 4.5; }
+    else if (sim.v < goal * (KICK - 0.03 * sim.pushT)) { skater.startPush(2); sim.pushT = rnd(); }   // 門檻每次差一點，節奏不機械
+    if (st.drive > 0) sim.v += st.drive * 4.0 * Math.max(0, goal * PEAK - sim.v) * dt;              // 只有腳著地那一段在加速
+    else if (sim.v > goal * PEAK) sim.v += (goal * PEAK - sim.v) * k(0.25);                         // 換狀態變慢時慢慢收回來（太快會衝到鏡頭前）
+    else sim.v += (goal * COAST - sim.v) * k(0.12);                                                  // 滑行慢慢掉速
+  } else { braking = sim.v > 0.3; sim.v = Math.max(0, sim.v - (1.2 + 0.35 * sim.v) * dt * (sim.v > 0.3 ? 1 : 0.5)); sim.pushT = 0.5; }
   const stopped = !cruising && sim.v < 0.3;
-  sim.dist += sim.v * dt; const d = sim.dist;
+  // 鏡頭像被彈簧拉著跟她（臨界阻尼）；路面照鏡頭的速度捲，她在畫面裡的前後由 rel 決定
+  sim.base += ((cruising ? goal * (c.tuck >= 0.3 ? 1 : CRUISE) : sim.v) - sim.base) * k(0.35);
+  const relT = cruising ? THREE.MathUtils.clamp(REL_GAIN * (sim.v - sim.base), REL_LO, REL_HI) : 0;
+  const r0 = sim.rel; sim.relV += (REL_W * REL_W * (relT - sim.rel) - 2 * REL_W * sim.relV) * dt; sim.rel += sim.relV * dt;
+  sim.vc = sim.v - (sim.rel - r0) / Math.max(dt, 1e-4);
+  sim.dist += sim.vc * dt; const d = sim.dist;
   for (const s of scrollers) s.tex.offset[s.axis] = (d / s.len) % 1;
   grainOff.value.set(0, (d / ROAD_L) % 64);
   cardU.uDist.value = d % SPAN; cardU.uTime.value = t; cardU.uWind.value = c.wind;
@@ -375,7 +390,7 @@ function tick(dt) {
   const om = 2 * Math.PI * sim.v / 30, amp = c.carve * Math.min(1, sim.v / 3); sim.ph = (sim.ph + om * dt) % 6.283;
   const off = -0.25 + amp * Math.sin(sim.ph), aDot = amp * Math.cos(sim.ph) * om, latAcc = sim.v * sim.v / R - amp * Math.sin(sim.ph) * om * om;
   sim.lean += (THREE.MathUtils.clamp(Math.atan(latAcc / 9.81), -0.5, 0.5) - sim.lean) * k(6);
-  onPath(0, off, 0, skWrap.position);
+  onPath(sim.rel, off, 0, skWrap.position);
   const MS = MIRROR ? -1 : 1; skWrap.scale.x = MS;
   skater.update(dt, t, { speed: sim.v, spin: sim.v * dt / 0.029, yaw: MS * Math.atan2(-aDot, Math.max(sim.v, 0.01)), pitch: -Math.atan(G), lean: -MS * sim.lean,
     carve: THREE.MathUtils.clamp(-MS * latAcc / 3.5, -1, 1), tuck: c.tuck * Math.min(1, sim.v / 6), braking, stopped,
@@ -411,7 +426,7 @@ tick(1 / 30); render(); requestAnimationFrame(frame);
 window.theme = { scene, cam, renderer, sim, skater, CAM, stat, states, post, integ, contact, STATES: states.STATES, PARAMS: states.PARAMS, CONFIG: states.CONFIG,
   applyState: states.applyState, setSessions: states.setSessions, requestState: states.applyState, get ready() { return skaterReady; },
   step(dt = 1 / 30, n = 1, snap = false) {
-    if (snap) { states.snap(); sim.v = states.cur.speed; if (states.state === 'absent' && MIRROR) { skater.st.sit = 1; skater.st.snapSit = true; } }
+    if (snap) { states.snap(); sim.v = sim.vc = sim.base = states.cur.speed; sim.rel = sim.relV = 0; if (states.state === 'absent' && MIRROR) { skater.st.sit = 1; skater.st.snapSit = true; } }
     for (let i = 0; i < n; i++) tick(dt); render();
   },
   bench(n = 120) { const gl = renderer.getContext(), px = new Uint8Array(4); const t0 = performance.now(); for (let i = 0; i < n; i++) { tick(1 / 30); render(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); } return (performance.now() - t0) / n; } };
