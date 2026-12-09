@@ -3,13 +3,14 @@
 //   遠景（天、雲、海、海灣、小鎮、山）＝一張圖（assets/plate.webp，可行概念圖去掉近景），釘在世界裡不動；即時只加海面閃光、浪、雲影。
 //   近景走廊（路面、護欄、岩壁、草花、鳳凰木）＝照同一張圖畫的正視貼圖與去背圖卡，沿著固定曲率的螺旋路往後流。
 // 滑板手是真 3D（skater.js，沿用 skate-ride）。
-// 網址參數：?state=absent|clear|overcast|storm|clearing|waiting、?still=1 鏡頭不晃、?v=速度、?d=起始里程、?white=1 走廊顯示純色（對照白模）、?noplate=1、?mirror=0 滑板手不鏡像
+// 網址參數：?state=absent|clear|overcast|storm|clearing|waiting、?still=1 鏡頭不晃、?v=速度、?d=起始里程、?white=1 走廊顯示純色（對照白模）、?noplate=1、?mirror=0 滑板手不鏡像、?integ=0 關掉主角融入（黑位／包邊／柔化／接地陰影）
 import * as THREE from 'three';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import { makeSkater } from './skater.js';
 import * as BufferGeometryUtils from './vendor/utils/BufferGeometryUtils.js';
 import { createStates } from './states.js';
 import { createPost } from './post.js';
+import { createIntegrate, createContactShadow, HERO_LAYER } from './integrate.js';
 
 const q = new URLSearchParams(location.search);
 const R = 110, G = 0.09;
@@ -315,15 +316,22 @@ const petalU = { uT: { value: 0 }, uDist: { value: 0 }, uPx: { value: innerHeigh
 // ── 滑板手（真 3D）──
 const skater = makeSkater(); const skWrap = new THREE.Group(); skWrap.add(skater.root); scene.add(skWrap);
 if (q.get('bare')) { skWrap.visible = false; scene.traverse(o => { const u = o.material && o.material.uniforms; if (u && (u === cardU || u === petalU)) o.visible = false; }); }   // 只留路、護欄、岩壁、樹：拿去給影片模型當輸入圖用
+skater.root.traverse(o => o.layers.enable(HERO_LAYER));
 let skaterReady = q.get('skater') === 'box';
 if (!skaterReady) new GLTFLoader().load('models/skater_girl.glb', async g => {
   try { if (skater.attachModel(g.scene)) { skater.attachClips(await (await fetch('models/walk-clips.json')).json()); skater.attachSkate(await (await fetch('models/skate-clips.json')).json()); } } catch (e) { console.warn('skater', e); }
-  skater.root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } }); skaterReady = true;
+  skater.root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } o.layers.enable(HERO_LAYER); }); skaterReady = true;
 }, undefined, () => { skaterReady = true; });
 
 // ── 模擬 ──
 const states = createStates(q), post = createPost(renderer, { dither: 1 });
 post.setSize(innerWidth, innerHeight);
+// 主角融入（themes/_lib/integrate.js）：她是算的、背景是畫的。黑位實測（2026-12-10，畫面最暗 0.5%）：背景暗部偏藍（B≈0.04），她的暗部是中性灰（B≈0.015），亮度差不多 → 只補藍。白天、黃昏各一組，跟 dusk 內插
+const INTEG = q.get('integ') !== '0', BLACK = { day: [0, 0.002, 0.022], dusk: [0, 0, 0.014] };
+const integ = createIntegrate(renderer, INTEG ? { wrap: 0.35, wrapRadius: 10, soften: 0.3, black: BLACK.day.slice() } : {});
+integ.setSize(innerWidth, innerHeight);
+const contact = createContactShadow({ radius: 0.28, stretch: 2.4, opacity: 0.65, softness: 0.75 }), ROAD_N = new THREE.Vector3(0, 1, -G).normalize();
+if (INTEG) scene.add(contact.mesh);
 const sim = { t: 0, dist: +(q.get('d') || 0), v: q.get('v') != null ? SPEED : states.cur.speed, ph: 0, lean: 0, pushT: 5 };
 const MIRROR = q.get('mirror') !== '0';   // 鏡像：她面向海（goofy），不在時才走得到海側的護欄坐下
 const STILL = !!q.get('still'), tmp = new THREE.Vector3(), o3 = new THREE.Object3D();
@@ -372,6 +380,10 @@ function tick(dt) {
   skater.update(dt, t, { speed: sim.v, spin: sim.v * dt / 0.029, yaw: MS * Math.atan2(-aDot, Math.max(sim.v, 0.01)), pitch: -Math.atan(G), lean: -MS * sim.lean,
     carve: THREE.MathUtils.clamp(-MS * latAcc / 3.5, -1, 1), tuck: c.tuck * Math.min(1, sim.v / 6), braking, stopped,
     look: states.state === 'waiting', sit: MIRROR && states.state === 'absent' && sim.v < 0.05, dRail: RAIL - off, wind: c.wind });
+  if (INTEG) {
+    contact.place(tmp.copy(skWrap.position).addScaledVector(ROAD_N, 0.004), ROAD_N, Math.PI / 2 + MS * Math.atan2(-aDot, Math.max(sim.v, 0.01)), st.sitE * 2);
+    for (let i = 0; i < 3; i++) integ.params.black[i] = BLACK.day[i] + (BLACK.dusk[i] - BLACK.day[i]) * c.dusk;
+  }
   // 鏡頭：不在時退後、往海那邊挪（她坐在護欄上）；等你時往前靠一點
   camAdd.s = -2.2 * st.sitE + 0.8 * st.look; camAdd.off = 1.3 * st.sitE; camAdd.h = -0.15 * st.sitE;
   placeCam(STILL ? 0 : t);
@@ -379,8 +391,8 @@ function tick(dt) {
   for (const g of trees) { const u = g.userData, s = ((u.s0 - d + 30) % u.span + u.span) % u.span - 30; onPath(s, u.off, WALLH + 0.3, g.position); g.rotation.y = -s / R + Math.sin(t * 0.5 + u.s0) * 0.012 * c.wind; }
   camRoll.v = STILL ? 0 : -sim.lean * 0.03 * Math.min(1, sim.v / 4) + Math.sin(t * 0.4) * 0.0015;   // 晃動縮到約四成（2026-12-10 用戶：晃太多）
 }
-function render() { renderer.setRenderTarget(post.target); renderer.render(scene, cam); post.render(sim.t); }
-addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); post.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); });
+function render() { renderer.setRenderTarget(post.target); renderer.render(scene, cam); integ.apply(scene, cam, post.target); post.render(sim.t); }
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); post.setSize(innerWidth, innerHeight); integ.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); });
 
 // ── 迴圈：30 fps 上限；wpPause／分頁隱藏時停 ──
 const clock = { last: performance.now(), acc: 0 }; let paused = false;
@@ -396,7 +408,7 @@ function frame(now) {
 }
 if (states.state === 'absent' && MIRROR) { skater.st.sit = 1; skater.st.snapSit = true; sim.v = 0; }
 tick(1 / 30); render(); requestAnimationFrame(frame);
-window.theme = { scene, cam, renderer, sim, skater, CAM, stat, states, post, STATES: states.STATES, PARAMS: states.PARAMS, CONFIG: states.CONFIG,
+window.theme = { scene, cam, renderer, sim, skater, CAM, stat, states, post, integ, contact, STATES: states.STATES, PARAMS: states.PARAMS, CONFIG: states.CONFIG,
   applyState: states.applyState, setSessions: states.setSessions, requestState: states.applyState, get ready() { return skaterReady; },
   step(dt = 1 / 30, n = 1, snap = false) {
     if (snap) { states.snap(); sim.v = states.cur.speed; if (states.state === 'absent' && MIRROR) { skater.st.sit = 1; skater.st.snapSit = true; } }

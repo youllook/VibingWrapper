@@ -88,7 +88,8 @@ export function createIntegrate(renderer, P = {}) {
   }
 
   function renderMask(scene, cam) {
-    const bg = scene.background, ov = scene.overrideMaterial, lm = cam.layers.mask, ac = renderer.autoClear;
+    const bg = scene.background, ov = scene.overrideMaterial, lm = cam.layers.mask, ac = renderer.autoClear, su = renderer.shadowMap.autoUpdate;
+    renderer.shadowMap.autoUpdate = false;   // 遮罩不需要陰影，別讓它把陰影貼圖再算兩次
     renderer.getClearColor(cc); const ca = renderer.getClearAlpha();
     scene.traverseVisible(o => { if (o.isMesh || o.isPoints || o.isLine || o.isSprite) if (skip(o)) { o.visible = false; hidden.push(o); } });
     scene.background = null;
@@ -96,7 +97,7 @@ export function createIntegrate(renderer, P = {}) {
     renderer.autoClear = false;
     scene.overrideMaterial = blackMat; renderer.render(scene, cam);
     scene.overrideMaterial = whiteMat; cam.layers.set(prm.layer); renderer.render(scene, cam);
-    cam.layers.mask = lm; scene.overrideMaterial = ov; scene.background = bg; renderer.autoClear = ac;
+    cam.layers.mask = lm; scene.overrideMaterial = ov; scene.background = bg; renderer.autoClear = ac; renderer.shadowMap.autoUpdate = su;
     renderer.setClearColor(cc, ca);
     for (const o of hidden) o.visible = true; hidden.length = 0;
   }
