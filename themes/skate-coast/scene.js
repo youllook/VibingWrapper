@@ -335,9 +335,10 @@ if (INTEG) scene.add(contact.mesh);
 const sim = { t: 0, dist: +(q.get('d') || 0), v: q.get('v') != null ? SPEED : states.cur.speed, ph: 0, lean: 0, pushT: 0.5, rel: 0, relV: 0, vc: 0, base: 0 };
 sim.vc = sim.base = sim.v;
 // 她在畫面裡的前後（2026-12-10 用戶：踢之前要慢下來、踢出去要衝遠一點）：
-// rel＝她比平常位置往前多少公尺，看「現在比平常巡航快或慢多少」：滑行掉速時慢慢靠近鏡頭，蹬出去拉開。
-// 平常巡航＝目標速度的 CRUISE 倍（跟著目標慢慢變，換狀態時不會甩出去）；rel 有上下限，再用彈簧追過去。鏡頭速度由 rel 反推。
-const CRUISE = 0.93, REL_GAIN = 1.5, REL_LO = -0.9, REL_HI = 1.3, REL_W = 1.1;
+// rel＝她比原位往前多少公尺，看「現在速度落在蹬地速度～最高速之間的哪裡」：
+// 最高速時在前方 REL_FAR（用戶指定的前紅圈，約蹬地處前 5 m），滑行掉速慢慢退回，掉到該蹬地時在 REL_NEAR（靠近鏡頭）。
+// 蹲低衝坡（暴風）也算高速，待在前面；停下來回原位。rel 用彈簧追過去，鏡頭速度由 rel 反推（路面照鏡頭速度捲）。
+const REL_NEAR = -0.5, REL_FAR = 4.5, REL_W = 0.9;
 // 滑行：沒蹬就慢慢掉到目標的 COAST 倍；掉到 KICK 倍以下就蹬；蹬地把速度推回目標的 PEAK 倍
 const COAST = 0.8, KICK = 0.87, PEAK = 1.08;
 const MIRROR = q.get('mirror') !== '0';   // 鏡像：她面向海（goofy），不在時才走得到海側的護欄坐下
@@ -363,8 +364,9 @@ function tick(dt) {
   } else { braking = sim.v > 0.3; sim.v = Math.max(0, sim.v - (1.2 + 0.35 * sim.v) * dt * (sim.v > 0.3 ? 1 : 0.5)); sim.pushT = 0.5; }
   const stopped = !cruising && sim.v < 0.3;
   // 鏡頭像被彈簧拉著跟她（臨界阻尼）；路面照鏡頭的速度捲，她在畫面裡的前後由 rel 決定
-  sim.base += ((cruising ? goal * (c.tuck >= 0.3 ? 1 : CRUISE) : sim.v) - sim.base) * k(0.35);
-  const relT = cruising ? THREE.MathUtils.clamp(REL_GAIN * (sim.v - sim.base), REL_LO, REL_HI) : 0;
+  sim.base += ((cruising ? goal : 0) - sim.base) * k(0.35);   // 目標速度慢慢跟（換狀態時不會一下甩到另一頭）
+  const fast = c.tuck >= 0.3 ? 1 : sm(KICK - 0.01, 0.99, sim.v / Math.max(sim.base, 0.5));
+  const relT = cruising ? REL_NEAR + (REL_FAR - REL_NEAR) * fast : 0;
   const r0 = sim.rel; sim.relV += (REL_W * REL_W * (relT - sim.rel) - 2 * REL_W * sim.relV) * dt; sim.rel += sim.relV * dt;
   sim.vc = sim.v - (sim.rel - r0) / Math.max(dt, 1e-4);
   sim.dist += sim.vc * dt; const d = sim.dist;
@@ -387,7 +389,7 @@ function tick(dt) {
   TINT.value.set(1, 1, 1).lerp(DUSK.tint, c.dusk); for (const m of tinted) m.color.setRGB(TINT.value.x, TINT.value.y, TINT.value.z);
   Object.assign(post.params, { exposure: c.exposure, sat: c.sat, warm: c.warm, cool: c.cool });
   // 滑板手：左右刻滑（一個 S 約 30 m），過彎內傾
-  const om = 2 * Math.PI * sim.v / 30, amp = c.carve * Math.min(1, sim.v / 3); sim.ph = (sim.ph + om * dt) % 6.283;
+  const om = 2 * Math.PI * sim.v / 30, amp = 0.75 * c.carve * Math.min(1, sim.v / 3);   // 左右刻滑幅度 ×0.75（2026-12-10 用戶：左右偏移略減） sim.ph = (sim.ph + om * dt) % 6.283;
   const off = -0.25 + amp * Math.sin(sim.ph), aDot = amp * Math.cos(sim.ph) * om, latAcc = sim.v * sim.v / R - amp * Math.sin(sim.ph) * om * om;
   sim.lean += (THREE.MathUtils.clamp(Math.atan(latAcc / 9.81), -0.5, 0.5) - sim.lean) * k(6);
   onPath(sim.rel, off, 0, skWrap.position);
