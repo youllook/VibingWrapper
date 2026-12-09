@@ -1,0 +1,10 @@
+{
+  "name": "海岸長板下坡",
+  "name_en": "Coast Longboard",
+  "order": 70,
+  "entry": "index.html",
+  "enabled": false,
+  "bundled": false,
+  "description": "夏天正午，踩著長板從山腰的海岸公路一路滑下去，月牙灣和白色小鎮在左手邊攤開。人不在時是黃昏，她坐在護欄上看海。",
+  "tags": ["3D", "無限系列"]
+}
