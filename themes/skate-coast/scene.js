@@ -39,8 +39,8 @@ const POSE = q.get('pose') ? q.get('pose').split(',').map(Number) : null;
 function placeCam(t, neutral) {
   const P = neutral ? null : POSE, w = P ? P : [Math.sin(t * 0.23), Math.sin(t * 0.17), Math.sin(t * 0.21 + 2), null];
   const A = neutral ? { s: 0, off: 0, h: 0 } : camAdd;
-  onPath(CAM.s + A.s, CAM.off + A.off + w[0] * 0.1, CAM.h + A.h + (P ? 0 : Math.sin(t * 0.31)) * 0.04, cam.position);
-  cam.rotation.set(THREE.MathUtils.degToRad(CAM.pitch + w[2] * 0.25), THREE.MathUtils.degToRad(CAM.yaw + w[1] * 1.5) - CAM.s / R, P ? THREE.MathUtils.degToRad(2 * w[3]) : neutral ? 0 : camRoll.v, 'YXZ');
+  onPath(CAM.s + A.s, CAM.off + A.off + w[0] * 0.04, CAM.h + A.h + (P ? 0 : Math.sin(t * 0.31)) * 0.015, cam.position);
+  cam.rotation.set(THREE.MathUtils.degToRad(CAM.pitch + w[2] * 0.1), THREE.MathUtils.degToRad(CAM.yaw + w[1] * 0.5) - CAM.s / R, P ? THREE.MathUtils.degToRad(2 * w[3]) : neutral ? 0 : camRoll.v, 'YXZ');
 }
 // 地面是受光材質：朝上的面「太陽＋天光」加起來約等於貼圖原色，影子裡只剩偏藍的天光
 const sun = new THREE.DirectionalLight('#fff5d6', 2.5), hemi = new THREE.HemisphereLight('#aab6ff', '#8a9a78', 1.57);
@@ -377,7 +377,7 @@ function tick(dt) {
   placeCam(STILL ? 0 : t);
   cam.updateMatrixWorld(true); cardU.uRight.value.set(1, 0, 0).applyQuaternion(cam.quaternion).setY(0).normalize();
   for (const g of trees) { const u = g.userData, s = ((u.s0 - d + 30) % u.span + u.span) % u.span - 30; onPath(s, u.off, WALLH + 0.3, g.position); g.rotation.y = -s / R + Math.sin(t * 0.5 + u.s0) * 0.012 * c.wind; }
-  camRoll.v = STILL ? 0 : -sim.lean * 0.08 * Math.min(1, sim.v / 4) + Math.sin(t * 0.4) * 0.004;
+  camRoll.v = STILL ? 0 : -sim.lean * 0.03 * Math.min(1, sim.v / 4) + Math.sin(t * 0.4) * 0.0015;   // 晃動縮到約四成（2026-12-10 用戶：晃太多）
 }
 function render() { renderer.setRenderTarget(post.target); renderer.render(scene, cam); post.render(sim.t); }
 addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); post.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); });
