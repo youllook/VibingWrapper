@@ -389,14 +389,15 @@ function tick(dt) {
   TINT.value.set(1, 1, 1).lerp(DUSK.tint, c.dusk); for (const m of tinted) m.color.setRGB(TINT.value.x, TINT.value.y, TINT.value.z);
   Object.assign(post.params, { exposure: c.exposure, sat: c.sat, warm: c.warm, cool: c.cool });
   // 滑板手：左右刻滑（一個 S 約 30 m），過彎內傾
-  const om = 2 * Math.PI * sim.v / 30, amp = 0.75 * c.carve * Math.min(1, sim.v / 3);   // 左右刻滑幅度 ×0.75（2026-12-10 用戶：左右偏移略減） sim.ph = (sim.ph + om * dt) % 6.283;
+  // 左右刻滑幅度 ×0.75（2026-12-10 用戶：左右偏移略減）
+  const om = 2 * Math.PI * sim.v / 30, amp = 0.75 * c.carve * Math.min(1, sim.v / 3); sim.ph = (sim.ph + om * dt) % 6.283;
   const off = -0.25 + amp * Math.sin(sim.ph), aDot = amp * Math.cos(sim.ph) * om, latAcc = sim.v * sim.v / R - amp * Math.sin(sim.ph) * om * om;
   sim.lean += (THREE.MathUtils.clamp(Math.atan(latAcc / 9.81), -0.5, 0.5) - sim.lean) * k(6);
   onPath(sim.rel, off, 0, skWrap.position);
   const MS = MIRROR ? -1 : 1; skWrap.scale.x = MS;
   skater.update(dt, t, { speed: sim.v, spin: sim.v * dt / 0.029, yaw: MS * Math.atan2(-aDot, Math.max(sim.v, 0.01)), pitch: -Math.atan(G), lean: -MS * sim.lean,
     carve: THREE.MathUtils.clamp(-MS * latAcc / 3.5, -1, 1), tuck: c.tuck * Math.min(1, sim.v / 6), braking, stopped,
-    look: states.state === 'waiting', sit: MIRROR && states.state === 'absent' && sim.v < 0.05, dRail: RAIL - off, wind: c.wind });
+    look: states.state === 'waiting', sit: MIRROR && states.state === 'absent' && sim.v < 0.05, dRail: RAIL - off, wind: c.wind, cph: q.get('cph') === '0' ? null : sim.ph / 6.283 });   // 動捕片段跟著刻滑相位走；?cph=0 看舊的（片段自己播）
   if (INTEG) {
     contact.place(tmp.copy(skWrap.position).addScaledVector(ROAD_N, 0.004), ROAD_N, Math.PI / 2 + MS * Math.atan2(-aDot, Math.max(sim.v, 0.01)), st.sitE * 2);
     for (let i = 0; i < 3; i++) integ.params.black[i] = BLACK.day[i] + (BLACK.dusk[i] - BLACK.day[i]) * c.dusk;

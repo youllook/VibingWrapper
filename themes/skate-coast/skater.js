@@ -339,6 +339,7 @@ export function makeSkater() {
   //   ?mocap=0 回到原本的 Mixamo Idle。
   let SKc = null, MOC = false;
   const QS = new URLSearchParams(location.search), MOCAP_ON = QS.get('mocap') !== '0';
+  const CPH_OFF = QS.get('cphoff') != null ? +QS.get('cphoff') : 0.05;   // 片段相位對刻滑相位的偏移：量頭對腳的側移跟向心加速度，0.05 時相關 +0.98（2026-12-10）
   // 巡航的修正（Ride 片段自己帶 adj：bend＝上身扶直幾弧度、hipx＝髖往前收幾倍髖高、raise＝站高幾公尺）；網址 ?mbend= ?mhipx= 可蓋過
   let M_BEND = 0.10, M_HIPX = 0, M_RAISE = 0.045;
   const IDLE_TS = 0.5, PUSH_TS = 1.0, YAW_I = -0.61, YAW_M = -1.2;               // 片段裡胸口的朝向（算前彎的軸用）：Mixamo Idle／影片動捕
@@ -383,7 +384,8 @@ export function makeSkater() {
   function skateLayer(dt, t, o, w) {
     const D = SKc, B = R.bones, S = R.S, h = Math.min(dt, 0.05);
     if (MOC) {                                                                      // 站著刻滑 ↔ 蹲低刻滑（蹲低衝的權重），兩段同一個時間軸
-      skS.t += dt * (0.8 + 0.2 * Math.min(1, o.speed / 8));
+      // 片段時間軸跟著場景的 S 形刻滑相位走（o.cph 0–1），片段裡的左右壓板才會跟路線的左右彎對上（2026-12-10：原本各走各的，重心常倒向彎道外側）
+      if (o.cph != null) skS.t = (o.cph + CPH_OFF) * D.clips.Ride.dur; else skS.t += dt * (0.8 + 0.2 * Math.min(1, o.speed / 8));
       evalSk('Ride', skS.t, skA, sH, sToe);
       const lw = smooth(o.tuck || 0);
       if (lw > 0.002) { evalSk('Low', skS.t, skB, sH2, sToe2);
