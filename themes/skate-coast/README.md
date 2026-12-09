@@ -29,6 +29,8 @@
 | `?bare=1` | 只留路、護欄、岩壁、樹（給影片模型當輸入圖） |
 | `?noplate=1`、`?white=1` | 拿掉遠景／純色，做遠景遮罩用 |
 | `?hill=1` | 打開山頂那條草地帶（預設關） |
+| `?mocap=0` | 滑板手改回原本的 Mixamo Idle（不用影片動捕） |
+| `?mbend=<弧度>`、`?mhipx=<倍>` | 動捕巡航時上身扶直多少、髖往前收多少（×髖高）；預設取 Ride 片段的 `adj` |
 
 `window.theme`：`applyState`、`setSessions`、`requestState`、`step(dt, n, snap)`、`bench(n)`、`ready`。`window.wpPause` 暫停；分頁隱藏時停；30 fps 上限。
 
@@ -43,5 +45,5 @@
 - 遠景底圖（天、雲、海灣、小鎮、山）：用戶核可的可行概念圖，Codex 去掉近景重畫、放大到 4K（`assets/plate.webp`）；黃昏版由 Codex 從正午圖修成，對齊後放大（`assets/plate_dusk.webp`）。
 - 海：Gemini 從切片畫面生成的影片，只取遠景像素、疊化成 8 秒循環（`assets/sea.mp4`）。遠景雲影 `assets/far.mp4` 是 Blender 算的。
 - 近景貼圖（柏油、草地、岩壁、花草圖卡、鳳凰木、枝葉）：照可行概念圖畫的正視貼圖，Codex 放大 2 倍。
-- 滑板手：沿用騎行系列 skate-ride 的模型與動作片段（`models/`）。
+- 滑板手：沿用騎行系列 skate-ride 的模型與動作片段（`models/`）。巡航（Ride）和蹲低衝（Low）兩段改用影片動捕（2026-12-10，GVHMR，工具在 `E:	mp\skate-gvhmr`）：Ride 取自第二支長板影片前 5 秒（左腳在前、直立），Low 取自第一支（鏡像成左腳在前、蹲低刻滑）；各約 4.5 秒循環。片段帶 `adj`（扶直／髖前收／站高）給巡航修正用。
 - 製作紀錄與退回原因：`docs/skate-coast/README.md`；美術 brief：`TASTE.md`。

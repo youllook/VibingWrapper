@@ -334,8 +334,14 @@ export function makeSkater() {
   //   腳：片段給腳掌球相對板的位置，兩節骨 IK 把腿重新對過去——踩板的腳釘在板面、蹬地的腳落在地面；
   //   手臂：不擺姿勢。上臂／前臂各是一根低剛性的擺錘，目標是片段的方向往「自然下垂」鬆一些，被軀幹的加速度帶著晃、會過衝。
   // 蹲低衝（暴風）、腳煞、停下回頭仍是程式姿勢，按權重淡入淡出。
-  let SKc = null;
-  const IDLE_TS = 0.5, PUSH_TS = 1.0, YAW_C = -0.61;                              // 片段裡胸口的朝向（算前彎的軸用）
+  // 影片動捕（2026-12-10，GVHMR 從長板下坡影片抽的，鏡像成左腳在前）：Ride＝站著刻滑、Low＝蹲低刻滑，各 4.5 秒循環。
+  //   有這兩段時巡航改用 Ride 當底層（取代 Idle），蹲低衝也改用 Low（不再淡出成程式姿勢）；手臂擺錘少往下垂一點，保留影片裡找平衡的手。
+  //   ?mocap=0 回到原本的 Mixamo Idle。
+  let SKc = null, MOC = false;
+  const QS = new URLSearchParams(location.search), MOCAP_ON = QS.get('mocap') !== '0';
+  // 巡航的修正（Ride 片段自己帶 adj：bend＝上身扶直幾弧度、hipx＝髖往前收幾倍髖高、raise＝站高幾公尺）；網址 ?mbend= ?mhipx= 可蓋過
+  let M_BEND = 0.10, M_HIPX = 0, M_RAISE = 0.045;
+  const IDLE_TS = 0.5, PUSH_TS = 1.0, YAW_I = -0.61, YAW_M = -1.2;               // 片段裡胸口的朝向（算前彎的軸用）：Mixamo Idle／影片動捕
   let skA, skB, skW; const sH = V(), sH2 = V(), sToe = new Float32Array(6), sToe2 = new Float32Array(6), AD = { hip: [0, 0, 0], yaw: 0, bend: 0, twist: 0, hYaw: 0, hPitch: 0 }, PB = {}, sprA = {};
   const SPRA = [['hip', 14, 0.9], ['yaw', 11, 0.8], ['bend', 8, 0.65], ['twist', 7, 0.6], ['hYaw', 6, 0.75], ['hPitch', 6, 0.8]];
   const skS = { t: 0, cp: V(), cv: V(), ca: V(), init: false, arm: {} }, qY1 = Qn(), qS = Qn(), qS2 = Qn(), qFoot = Qn(), qToe = Qn(), ax = V(), tv = V(), tv2 = V(), dz = v => Math.sign(v) * Math.max(0, Math.abs(v) - 0.035) * (DECK / (DECK - 0.035));
@@ -352,7 +358,9 @@ export function makeSkater() {
     data.CB = cbFor(data); data.hipM = R.bindP.Hips.y; data.idx = {}; data.bones.forEach((b, i) => { data.idx[b] = i; });
     for (const c of Object.values(data.clips)) { c.q = Float32Array.from(c.q); c.hips = Float32Array.from(c.hips); c.toe = Float32Array.from(c.toe); }
     skA = new Float32Array(data.bones.length * 4); skB = new Float32Array(data.bones.length * 4); skW = data.bones.map(() => Qn());
-    SKc = data; return true;
+    SKc = data; MOC = MOCAP_ON && !!(data.clips.Ride && data.clips.Low);
+    if (MOC) { const a = data.clips.Ride.adj || {}; M_BEND = +(QS.get('mbend') ?? a.bend ?? 0.3); M_HIPX = +(QS.get('mhipx') ?? a.hipx ?? 0.08); M_RAISE = a.raise ?? 0.045; }
+    return true;
   }
   function evalSk(name, t, out, h, toe) {
     const cl = SKc.clips[name], tt = ((t % cl.dur) + cl.dur) % cl.dur, f = tt * SKc.fps, i = Math.min(Math.floor(f), cl.frames - 2), u = f - i, n = out.length, q = cl.q, a0 = i * n, b0 = a0 + n;
@@ -374,15 +382,25 @@ export function makeSkater() {
   }
   function skateLayer(dt, t, o, w) {
     const D = SKc, B = R.bones, S = R.S, h = Math.min(dt, 0.05);
-    skS.t += dt * IDLE_TS * (0.7 + 0.3 * Math.min(1, o.speed / 8));
-    evalSk('Idle', skS.t, skA, sH, sToe);
+    if (MOC) {                                                                      // 站著刻滑 ↔ 蹲低刻滑（蹲低衝的權重），兩段同一個時間軸
+      skS.t += dt * (0.8 + 0.2 * Math.min(1, o.speed / 8));
+      evalSk('Ride', skS.t, skA, sH, sToe);
+      const lw = smooth(o.tuck || 0);
+      if (lw > 0.002) { evalSk('Low', skS.t, skB, sH2, sToe2);
+        for (let j = 0; j < skA.length; j += 4) { const sg = skA[j] * skB[j] + skA[j + 1] * skB[j + 1] + skA[j + 2] * skB[j + 2] + skA[j + 3] * skB[j + 3] < 0 ? -1 : 1; for (let m = 0; m < 4; m++) skA[j + m] += (skB[j + m] * sg - skA[j + m]) * lw; }
+        sH.lerp(sH2, lw); for (let m = 0; m < 6; m++) sToe[m] += (sToe2[m] - sToe[m]) * lw; }
+      sH.x -= M_HIPX * D.hipM * (1 - lw) * (1 - st.pushW);
+    } else {
+      skS.t += dt * IDLE_TS * (0.7 + 0.3 * Math.min(1, o.speed / 8));
+      evalSk('Idle', skS.t, skA, sH, sToe);
+    }
     if (st.pushW > 0.002) {                                                        // 巡航 ↔ 蹬地：兩段各取一格，按權重混
       evalSk('Push', st.phase * D.clips.Push.dur, skB, sH2, sToe2); const x = smooth(st.pushW);
       for (let j = 0; j < skA.length; j += 4) { const sg = skA[j] * skB[j] + skA[j + 1] * skB[j + 1] + skA[j + 2] * skB[j + 2] + skA[j + 3] * skB[j + 3] < 0 ? -1 : 1; for (let m = 0; m < 4; m++) skA[j + m] += (skB[j + m] * sg - skA[j + m]) * x; }
       sH.lerp(sH2, x); for (let m = 0; m < 6; m++) sToe[m] += (sToe2[m] - sToe[m]) * x;
     }
     // 疊加層（身體座標的轉動，換到模型座標）：整個人繞 Y（髖的反向擰）、脊椎分攤扭轉與前彎、頭再多轉一點
-    ax.set(Math.cos(YAW_C), 0, -Math.sin(YAW_C));
+    const YAW_C = MOC ? YAW_M : YAW_I; ax.set(Math.cos(YAW_C), 0, -Math.sin(YAW_C));
     D.bones.forEach((n, i) => { skW[i].copy(R.W[n]); });
     D.bones.forEach((n, i) => {
       qC.set(skA[i * 4], skA[i * 4 + 1], skA[i * 4 + 2], skA[i * 4 + 3]).normalize();
@@ -418,7 +436,7 @@ export function makeSkater() {
       const s = skS.arm[n] || (skS.arm[n] = { d: V(), v: V(), init: false }), sgn = sd === 'Left' ? 1 : -1;
       delta(D0, n); rd.subVectors(R.bindP[ch], R.bindP[n]).normalize().applyQuaternion(D0);          // 片段（已混合）給的方向
       // 目標：往自然下垂鬆一些（肩膀放低、手肘微彎往前），再被慣性力推偏
-      re.set(sgn * 0.16, -1, n.includes('Fore') ? 0.30 : 0.02).normalize(); re.lerpVectors(rd, re, relax).addScaledVector(tv, gain).normalize();
+      re.set(sgn * 0.16, -1, n.includes('Fore') ? 0.30 : 0.02).normalize(); re.lerpVectors(rd, re, MOC ? relax * 0.35 : relax).addScaledVector(tv, gain).normalize();
       if (!s.init) { s.d.copy(re); s.init = true; }
       s.v.addScaledVector(rf.subVectors(re, s.d), om * om * h).multiplyScalar(Math.exp(-2 * 0.32 * om * h)); s.d.addScaledVector(s.v, h).normalize();
       qB.setFromUnitVectors(rd, s.d); qS.copy(qI).slerp(qB, w);
@@ -558,7 +576,7 @@ export function makeSkater() {
       P0.hYaw += (0.05 - P0.hYaw) * gl * (1 - o.tuck) * run + Math.sin(t * 0.41) * 0.05; P0.hPitch += Math.sin(t * 0.29) * 0.025;
     }
     P0.hip[1] += Math.sin(t * 1.9) * 0.006;
-    if (useSk) { for (const kk of ['yaw', 'bend', 'twist', 'hYaw', 'hPitch']) AD[kk] = P0[kk] - PB[kk]; for (let i = 0; i < 3; i++) AD.hip[i] = P0.hip[i] - PB.hip[i]; AD.hYaw *= 0.7; AD.hip[1] += 0.045 * (1 - st.pushW); AD.bend -= 0.10 * (1 - st.pushW); springs(AD, SPRA, sprA, dt); }   // 片段的站姿蹲得比較低：巡航時站高一點、上身直一點（悠哉）
+    if (useSk) { for (const kk of ['yaw', 'bend', 'twist', 'hYaw', 'hPitch']) AD[kk] = P0[kk] - PB[kk]; for (let i = 0; i < 3; i++) AD.hip[i] = P0.hip[i] - PB.hip[i]; AD.hYaw *= 0.7; const up = (1 - st.pushW) * (MOC ? 1 - o.tuck : 1); AD.hip[1] += M_RAISE * up; AD.bend -= M_BEND * up; springs(AD, SPRA, sprA, dt); }   // 片段的站姿蹲得比較低：巡航時站高一點、上身直一點（悠哉）
     if (st.pushW > 0.002 && !useSk) {
       mixPose(P1, POSE.push, POSE.push, 0);
       const cyc = contact ? Math.sin(Math.PI * u) : 0, sw = reach ? -smooth(u) : contact ? -1 + 2 * u : 1 - smooth(u);   // 腳在前 −1 … 腳在後 +1
@@ -645,7 +663,7 @@ export function makeSkater() {
     }
     st.height = 0.5 + p.hip[1] * (1 - 0.35 * o.tuck);
     if (rig) poseRig(p, o, g, sit);
-    if (useSk) { const wS = (1 - o.tuck) * (1 - st.brake) * (1 - st.stand) * (1 - sit); if (wS > 0.002) skateLayer(dt, t, o, smooth(wS)); else { skS.init = false; for (const n in skS.arm) skS.arm[n].init = false; } }
+    if (useSk) { const wS = (MOC ? 1 : 1 - o.tuck) * (1 - st.brake) * (1 - st.stand) * (1 - sit); if (wS > 0.002) skateLayer(dt, t, o, smooth(wS)); else { skS.init = false; for (const n in skS.arm) skS.arm[n].init = false; } }
     if (useClips) seqUpdate(dt, t, o);
     if (rig) { armCollide(dt); handRelax(dt); }
     if (rig && R.ponyU) {
