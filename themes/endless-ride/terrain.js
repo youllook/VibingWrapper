@@ -4,20 +4,23 @@
 import * as THREE from './vendor/three.module.min.js';
 import { U, TERRAIN_GLSL, LIGHT_GLSL } from './common.js';
 import { mergeVertices } from './vendor/utils/BufferGeometryUtils.js';
+import { PUDDLES, CELL, CELLS } from './play.js';
 
 const rnd = (() => { let x = 987654321; return () => ((x = (x * 1664525 + 1013904223) >>> 0) / 4294967296); })();
 
 // ── 地面（含路面）：一張跟著騎士的格網，高度在頂點算、顏色與法線在像素算（格網再粗也不會游動）──
 export function makeTerrain() {
-  const NI = 220, NJ = 230, pos = new Float32Array((NI + 1) * (NJ + 1) * 3), idx = [];
-  for (let j = 0; j <= NJ; j++) for (let i = 0; i <= NI; i++) {
-    const u = i / NI * 2 - 1, k = (j * (NI + 1) + i) * 3;
-    pos[k] = Math.sign(u) * Math.pow(Math.abs(u), 1.9) * 520; pos[k + 1] = 0; pos[k + 2] = 14 - 720 * Math.pow(j / NJ, 2.3);
+  // NB 排是騎士背後（z 14→204 m）的粗格：拖曳轉鏡頭時視角會超過 90°，沒有它右邊的上坡會在背後 14 m 被切成斷崖（2026-12-25）
+  const NI = 220, NJ = 230, NB = 24, NR = NJ + NB, pos = new Float32Array((NI + 1) * (NR + 1) * 3), idx = [];
+  for (let j = 0; j <= NR; j++) for (let i = 0; i <= NI; i++) {
+    const u = i / NI * 2 - 1, k = (j * (NI + 1) + i) * 3, jj = j - NB;
+    pos[k] = Math.sign(u) * Math.pow(Math.abs(u), 1.9) * 520; pos[k + 1] = 0;
+    pos[k + 2] = jj >= 0 ? 14 - 720 * Math.pow(jj / NJ, 2.3) : 14 + 190 * Math.pow(-jj / NB, 1.6);
   }
-  for (let j = 0; j < NJ; j++) for (let i = 0; i < NI; i++) { const a = j * (NI + 1) + i, b = a + 1, c = a + NI + 1, d = c + 1; idx.push(a, b, c, b, d, c); }
+  for (let j = 0; j < NR; j++) for (let i = 0; i < NI; i++) { const a = j * (NI + 1) + i, b = a + 1, c = a + NI + 1, d = c + 1; idx.push(a, b, c, b, d, c); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(idx);
   const mat = new THREE.ShaderMaterial({
-    uniforms: Object.assign({ uShadow: { value: 1 }, uHead: { value: 0 }, uWet: { value: 0 } }, U),
+    uniforms: Object.assign({ uShadow: { value: 1 }, uHead: { value: 0 }, uWet: { value: 0 }, uPud: { value: PUDDLES } }, U),
     vertexShader: /* glsl */`
       ${TERRAIN_GLSL}
       varying vec3 vW;
@@ -26,6 +29,7 @@ export function makeTerrain() {
       ${TERRAIN_GLSL}
       ${LIGHT_GLSL}
       uniform float uShadow, uHead, uWet;
+      uniform vec4 uPud[${CELLS}];
       varying vec3 vW;
       float seg(vec2 p, vec2 a, vec2 b){ vec2 pa=p-a, ba=b-a; return length(pa - ba*clamp(dot(pa,ba)/dot(ba,ba),0.,1.)); }
       void main(){
@@ -65,6 +69,13 @@ export function makeTerrain() {
         col += grass*vec3(1.3,1.0,0.45)*uSunCol*bhT*0.7*gMask*sh*cloudShade(gp);   // 逆光透草：只看水平方向（第 4 輪換做法）          // 逆光透草
         vec3 Hh = normalize(uSun+V);
         col += uSunCol*pow(max(dot(n,Hh),0.),mix(60.,220.,uWet))*(0.22+1.1*uWet)*(1.-smoothstep(1.3,1.55,edge))*sh*(0.5+fine);   // 柏油反光
+        // 水窪（互動試做，表在 play.js）：壓暗的柏油＋反射天色，視角越平越亮
+        float pc = floor(s/${CELL}.); vec4 pd = uPud[int(min(mod(pc, ${CELLS}.), ${CELLS - 1}.))];
+        vec2 pq = vec2(lat - pd.x, s - (pc*${CELL}. + pd.y))/(pd.z*(0.85 + 0.4*uWet)*vec2(1., 1.7));
+        float pm = pd.w*smoothstep(1., 0.74, length(pq) + (mid-.5)*0.4)*(1.-smoothstep(1.3,1.55,edge));
+        float fr = pow(1. - max(V.y, 0.), 4.);
+        vec3 skyR = mix(uFogCol, uAmbCol, 0.35) + uSunCol*pow(max(dot(vec3(0.,1.,0.), Hh), 0.), 400.)*3.*sh;
+        col = mix(col, mix(col*0.42, skyR, 0.10 + 0.85*fr), pm);
         // 車頭燈
         float cone = exp(-pow(xz.x/(0.9 - xz.y*0.35),2.))*smoothstep(-0.8,-2.5,xz.y)*exp(xz.y*0.06);
         col += alb*vec3(1.0,0.9,0.75)*cone*uHead*3.5;

@@ -7,6 +7,7 @@ mod bridge;
 mod desk;
 mod hooks;
 mod net;
+mod pointer;
 mod store;
 mod uninstall;
 mod updater;
@@ -710,6 +711,7 @@ fn main() {
             refresh_wallpaper(&h);
             cursor_pump(h.clone());
             watchers(h.clone());
+            pointer::start(h.clone());
             updater_loop(h.clone());
             test_endpoint(h.clone());
             Ok(())
