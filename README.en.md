@@ -63,6 +63,8 @@ The gear menu's 模式 (mode) switches between following the real clock, always 
 
 The wallpaper lives behind your desktop icons and never gets in the way. It pauses itself while a maximized or full-screen window covers the desktop.
 
+**You can click and drag the wallpaper (since 0.5.0)**: while the desktop icons are hidden, a click or a drag on the empty desktop is handed to the wallpaper, and each theme decides what it means (so far 無限騎行 / Endless Ride: click left or right to change lane, drag to look around). To do this the app listens to the left mouse button. It only listens and never intercepts, so the desktop behaves as before; only presses that land on the desktop are passed to the wallpaper page, and positions are never recorded, written to disk or sent anywhere. To turn it off, add `"wallpaperPointer": false` to `%APPDATA%\vibing-wrapper\settings.json`.
+
 **The level crossing needs a build step**: it is a Godot 4 web export (about 60 MB), so git only holds the source (`godot/crossing/`). See [themes/crossing/README.md](themes/crossing/README.md) (Chinese; two `godot --headless` commands). Without the build it shows up blank.
 
 ### Make your own theme
