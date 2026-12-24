@@ -123,6 +123,8 @@ function renderTargets() {
 
 function init() {
   const cw = view.contentWindow;
+  // 通用輸入事件（wp:click／wp:drag）：桌面上由主程式注入，這裡塞同一支檔案，預覽才點得動
+  if (!cw.__wpInput && !cw.document.querySelector('script[data-wp-input]')) { const s = cw.document.createElement('script'); s.src = new URL('wp-input.js', location.href).href; s.dataset.wpInput = '1'; cw.document.head.appendChild(s); }
   W = cw.weather || cw.ocean || cw.theme;
   if (!W) return setTimeout(init, 100);
   const my = ++gen;

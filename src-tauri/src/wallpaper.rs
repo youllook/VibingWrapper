@@ -35,6 +35,8 @@ fn create(app: &AppHandle, url: &str) {
     let built = crate::with_args(WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External(parsed)))
         .title("VibingWrapper wallpaper").decorations(false).resizable(false).skip_taskbar(true).focused(false)
         .shadow(false).visible(false).background_color(tauri::window::Color(0x1b, 0x22, 0x30, 255))
+        // the generic input events (wp:click / wp:drag): the same file demo.html loads for the browser preview
+        .initialization_script(include_str!("../../themes/wp-input.js"))
         .on_page_load(move |_w, p| { if p.event() == tauri::webview::PageLoadEvent::Finished { apply_pause(&app2); } })
         .build();
     let win = match built { Ok(w) => w, Err(e) => { give_up(app, &format!("window: {}", e)); return; } };
@@ -63,6 +65,16 @@ fn apply_pause(app: &AppHandle) {
 pub fn set_paused(app: &AppHandle, on: bool) {
     { let st = app.state::<State>(); let mut w = st.lock().unwrap(); if w.paused == on { return; } w.paused = on; }
     apply_pause(app);
+}
+// desktop pointer (pointer.rs): is there a running wallpaper to hand the mouse to, and the hand-over itself.
+// kind is 'down' | 'move' | 'up'; x, y are CSS pixels of the page. window.wpPointer is themes/wp-input.js (injected in
+// create()), which turns the raw presses into the wp:click / wp:drag events a theme listens to.
+pub fn live(app: &AppHandle) -> bool {
+    let ok = { let st = app.state::<State>(); let w = st.lock().unwrap(); w.enabled && !w.paused };
+    ok && app.get_webview_window(LABEL).is_some()
+}
+pub fn pointer(app: &AppHandle, kind: &str, x: f64, y: f64) {
+    if let Some(w) = app.get_webview_window(LABEL) { let _ = w.eval(&format!("window.wpPointer && window.wpPointer('{}',{:.1},{:.1})", kind, x, y)); }
 }
 // screen size changed → re-attach with the new rectangle
 #[allow(dead_code)]

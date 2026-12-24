@@ -13,6 +13,7 @@ import { makeSky, makeLandscape, makeCloudPass } from './sky.js';
 import { makeParticles, CORRIDOR, SIDE } from './particles.js';
 import { applyLens, makeComposite } from './lens.js';
 import { createStates } from './states.js';
+import { makePlay } from './play.js';
 
 const q = new URLSearchParams(location.search);
 const RES = q.get('full') ? 1 : 0.75;           // 場景渲染比例；雲再減半
@@ -70,6 +71,9 @@ const sunLight = new THREE.DirectionalLight('#fff', 1), hemi = new THREE.Hemisph
 scene.add(sunLight, sunLight.target, hemi, fill); fill.position.set(-2, 3, 8);
 const clouds = makeCloudPass(noise), post = makeComposite();
 const states = createStates(q);
+const play = makePlay(); scene.add(play.points);   // 互動試做：你管龍頭（play.js）
+let latPrev = 0;
+const PIVOT = new THREE.Vector3(0, 1.25, 0), YAXIS = new THREE.Vector3(0, 1, 0), lookT = new THREE.Vector3(), pitchAx = new THREE.Vector3();
 
 // ── 模擬狀態 ──
 const sim = { distance: 137, t: 0, loopT: 0, travel: 0, drift: 0, cloudX: 0, cloudZ: 0, mistX: 0, w: states.cur.w, frame: 0, tailBlink: 0, flash: 0, nextStrike: 6 };
@@ -85,8 +89,10 @@ function tick(dt) {
   // 1) 一個累積里程驅動一切（JS double）；GPU 只拿各週期的餘數
   const dPrev = sim.distance % P;
   sim.distance += c.speed * dt;
-  const d = sim.distance, dP = d % P, Cd = roadC(dP), Ed = roadE(dP);
-  prevD.set(firstFrame ? dP : dP - c.speed * dt, roadC(dPrev), roadE(dPrev)); if (firstFrame) prevD.set(dP, Cd, Ed);
+  const d = sim.distance, dP = d % P;
+  const pl = play.update(dt, { speed: c.speed, dP, lap: Math.floor(d / P), wet: c.wet, locked: states.state === 'waiting' });
+  const Cd = roadC(dP) + pl.lat, Ed = roadE(dP);   // 換線＝世界橫移（騎士留在原點）
+  prevD.set(firstFrame ? dP : dP - c.speed * dt, roadC(dPrev) + latPrev, roadE(dPrev)); latPrev = pl.lat; if (firstFrame) prevD.set(dP, Cd, Ed);
   U.uD.value = dP; U.uCd.value = Cd; U.uEd.value = Ed; U.uTime.value = sim.t % 3600; U.uWind.value = c.wind;
   for (const o of [...grass, ...props]) o.material.uniforms.uDl.value = d % o.userData.L;
   // 遠景：140 秒封閉的相機相對小迴圈（接縫處位置與速度都連續），再加上路的橫移／起伏造成的真實視差
@@ -126,21 +132,34 @@ function tick(dt) {
   sim.tailBlink = states.state === 'waiting' && c.speed < 1 ? 1.6 + 1.4 * Math.sin(sim.t * 2.4) : 0;
   rider.update(dt, sim.t, {
     dist: d % (Math.PI * 2 * 0.31 * 1000), speed: c.speed, wind: c.wind, look: c.look > 0.5, head: headOn,
-    yaw: -Math.atan(roadC1(dP)), pitch: Math.atan(roadE1(dP)),
-    roll: -Math.atan(c.speed * c.speed * roadC2(dP) / 9.8) + Math.sin(sim.t * 1.7) * Math.sin(sim.t * 0.9) * 0.012 * c.wind,
+    yaw: -Math.atan(roadC1(dP) + pl.vel / Math.max(c.speed, 4)), pitch: Math.atan(roadE1(dP)),
+    roll: pl.roll - Math.atan(c.speed * c.speed * roadC2(dP) / 9.8) + Math.sin(sim.t * 1.7) * Math.sin(sim.t * 0.9) * 0.012 * c.wind,
     tail: braking ? 4 : Math.max(1.0 + headOn, sim.tailBlink),
   });
+
+  rider.root.position.y = pl.y;
+  play.points.material.uniforms.uPx.value = rt.height * 1.07;
+  play.points.material.uniforms.uCol.value.copy(U.uFogCol.value).multiplyScalar(0.8).addScaledVector(U.uAmbCol.value, 0.12);
 
   // 4) 鏡頭：先擺正常鏡頭，再套鎖主體的 dolly zoom（w 由狀態緩動）
   const ahead = roadC(dP + 18) - Cd, run = Math.min(1, c.speed / 10);
   baseCam.position.set(CAM.pos[0] + Math.sin(sim.t * 0.23) * 0.12 + ahead * 0.06, CAM.pos[1] + Math.sin(sim.t * 0.31 + 1) * 0.05 + Math.sin(sim.t * 7.3) * 0.004 * run, CAM.pos[2]);
-  baseCam.lookAt(CAM.look[0] + ahead * 0.22, CAM.look[1], CAM.look[2]);
+  const lag = pl.cam - pl.lat;   // 鏡頭還留在舊的那條線上
+  baseCam.position.x += lag * 0.85;
+  lookT.set(CAM.look[0] + ahead * 0.22 + lag * 0.45, CAM.look[1], CAM.look[2]);
+  if (Math.abs(pl.yaw) > 1e-4 || Math.abs(pl.pitch) > 1e-4) {   // 拖曳轉鏡頭：鏡頭與注視點一起繞騎士轉，構圖不變
+    baseCam.position.sub(PIVOT).applyAxisAngle(YAXIS, pl.yaw); lookT.sub(PIVOT).applyAxisAngle(YAXIS, pl.yaw);
+    pitchAx.copy(baseCam.position).cross(YAXIS).normalize();
+    baseCam.position.applyAxisAngle(pitchAx, pl.pitch).add(PIVOT); lookT.applyAxisAngle(pitchAx, pl.pitch).add(PIVOT);
+    baseCam.position.y = Math.max(baseCam.position.y, groundY(baseCam.position.x + pl.lat, baseCam.position.z, dP) + 0.7);   // 別鑽進山坡
+  }
+  baseCam.lookAt(lookT);
   baseCam.rotateZ(rider.root.children[0].rotation.z * 0.12);
   baseCam.fov = CAM.fov; baseCam.aspect = cam.aspect; baseCam.updateProjectionMatrix(); baseCam.updateMatrixWorld(true);
-  c0.copy(rider.chest).project(baseCam);
+  c0.copy(rider.chest).project(baseCam); play.st.riderPx = (c0.x * 0.5 + 0.5) * innerWidth;
   sim.w = FIX_W != null ? FIX_W : c.w;
   const lens = applyLens(cam, { pos: baseCam.position, quat: baseCam.quaternion, tanHalf: Math.tan(THREE.MathUtils.degToRad(CAM.fov) / 2) },
-    rider.chest, c0, sim.w, (x, z) => groundY(x, z, dP) + 0.45);
+    rider.chest, c0, sim.w, (x, z) => groundY(x + pl.lat, z, dP) + 0.45);
   const pu = post.mat.uniforms, asp = cam.aspect, cx = c0.x * 0.5 + 0.5, cy = c0.y * 0.5 + 0.5;
   pu.uCenter.value.set(cx, cy); pu.uCurve.value = lens.curve; pu.uAspect.value = asp;
   pu.uMaxR2.value = Math.pow(Math.max(cx, 1 - cx) * asp, 2) + Math.pow(Math.max(cy, 1 - cy), 2);
@@ -201,7 +220,8 @@ renderer.setAnimationLoop(now => {
 
 // ── 測試介面（themes/README.md）──
 window.theme = {
-  scene, cam, renderer, rider, land, sim, states, U, PAL, CAM, LOOP, stat,
+  scene, cam, renderer, rider, land, sim, states, U, PAL, CAM, LOOP, stat, play,
+  steer: play.steer, pointer: play.pointer,   // 互動試做：steer(-1|1)、pointer(螢幕 x)
   STATES: states.STATES, PARAMS: states.PARAMS, CONFIG: states.CONFIG,
   applyState: states.applyState, setSessions: states.setSessions, requestState: states.applyState,
   get frameMs() { return stat.frameMs; },

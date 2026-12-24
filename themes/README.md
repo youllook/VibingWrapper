@@ -53,6 +53,11 @@
      `{ now, version, uptime, sky, counts: { total, tool, … }, recent: [{ t, src, kind, event, tool, slot, sky }], sessions: [{ slot, source, state, idle, tool, events }] }`
      只有事件名、工具名與 id，跟記錄檔一樣不含任何內容。基礎版用它畫即時資料與除錯面板。
 2. **暫停**：提供 `window.wpPause(on)`。桌面被最大化／全螢幕視窗蓋住、或老闆鍵時會呼叫；`document.hidden` 時也要停止渲染。
+   **通用輸入事件（選配，2026-12-25）**：桌布視窗滑鼠穿透，主題自己收不到滑鼠。核心（主程式注入的 [wp-input.js](wp-input.js)）會在頁面的 `window` 上發兩種事件，**是什麼意思由場景自己決定**：
+   - `wp:click`：按下到放開幾乎沒動。`e.detail = { x, y }`
+   - `wp:drag`：按住移動超過 6 px。`e.detail = { phase, x, y, x0, y0, dx, dy }`，`phase` 依序是 `'start'`→`'move'`（多次，約每 30 ms）→`'end'`；`x0, y0` 是按下的位置，`dx, dy` 是相對它的位移
+
+   座標是頁面的 CSS 像素，只有左鍵。主題用 `addEventListener('wp:click', …)` 聽就好，不要自己載入 wp-input.js、也不要自己判斷點擊或拖曳；沒在聽的主題完全不受影響。桌面上只有「桌面圖示收起來、桌布在跑」時才會發（主程式只旁聽滑鼠、不攔截，桌面原本的行為不變；`settings.json` 設 `"wallpaperPointer": false` 可關）；[demo.html](demo.html) 會載入同一支檔案，瀏覽器裡直接點得動。互動要守三條：幾秒一個循環、隨時丟下零損失、Claude 等你時要把人送回去。範例：`endless-ride/play.js`。
 3. **模式**（齒輪選單「模式」：預設／日間／夜間）：預設跟著真實時間；網址帶 `?day=1` 時時鐘固定在白天（`clockHours = 10.5`），帶 `?night=1` 時固定在夜晚（`clockHours = 22`）。
 4. **效能**：30 fps 上限、半解析度渲染，GPU 每格最好在 12 ms 以內。
 5. **測試介面（選配）**：把 `requestState`、`applyState`、`STATES`、`PARAMS`、`CONFIG`（含 `clockHours`、`polling`）掛在 `window` 上
