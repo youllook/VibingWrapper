@@ -8,7 +8,7 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..');
 const OUT = path.join(ROOT, 'web-dist');
 const FILES = ['prototype/hud.html', 'tools/i18n.js', 'tools/store.html', 'tools/help.html'];
-const DIRS = ['prototype/vendor', 'assets'];
+const DIRS = ['assets'];
 
 fs.rmSync(OUT, { recursive: true, force: true });
 const copy = rel => { const to = path.join(OUT, rel); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(path.join(ROOT, rel), to); };

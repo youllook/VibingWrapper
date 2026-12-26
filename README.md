@@ -9,6 +9,8 @@ Claude 在想事情，天空轉陰；開始跑工具，就下起雷雨；做完�
 它停下來等你回答或批准的時候，天上會亮起一顆慢慢閃的星星。
 你不用切視窗，眼角餘光就知道 AI 在做什麼。
 
+0.5.0 起也接了滑鼠：桌布可以點、可以拖，見〈[滑鼠互動](#滑鼠互動)〉。
+
 ![天氣跟著 Claude 變：陰（思考）→ 雷雨（跑工具）→ 放晴（做完）→ 星星閃（等你）](docs/screenshots/states.gif)
 
 *陰 → 雷雨 → 放晴 → 星星閃，對應 Claude 思考、跑工具、做完、等你。*
@@ -30,7 +32,7 @@ Claude 在想事情，天空轉陰；開始跑工具，就下起雷雨；做完�
 
 ## 桌布
 
-齒輪選單 →「桌布」只列已安裝的：最近用過的排最上面，主題多時可以直接打字搜尋。最下面的「主題庫」打開一個視窗，用預覽圖、標籤、篩選逛所有主題，在那裡下載、套用、移除。每一種都用自己的方式演同一套狀態：
+齒輪選單 →「桌布」只列已安裝的：最近用過的排最上面，主題多時可以直接打字搜尋。最下面的「主題庫」打開一個視窗，用預覽圖、標籤、篩選逛所有主題，在那裡下載、套用、移除。程式只內建「基礎版」（低飽和山霧，中間即時顯示每個 session 的狀態），其他二十多種都從主題庫下載。每一種都用自己的方式演同一套狀態，例如：
 
 | 桌布 | 場景 | Claude 忙起來的時候 |
 |---|---|---|
@@ -38,8 +40,8 @@ Claude 在想事情，天空轉陰；開始跑工具，就下起雷雨；做完�
 | **天氣＋海** | 遠方的海倒映同一片天空，一個 session 一艘船 | 雷雨，船開動拖出航跡 |
 | **海** | 貼近海面的立體海：浪頭、白沫、月光，船隊在浪裡起伏 | 雷雨、白浪 |
 | **稻田** | 屏東鄉下的稻田、遠山、小木屋，大太陽 | 風越大稻浪越大，木屋炊煙越濃 |
-| **寫實草原** | 幾十萬片草葉在風裡彎腰，一個 session 一間小木屋 | 陣風像浪一樣掃過草地，捲起枯葉 |
 | **平交道** | 屏東鄉間的台鐵平交道（Godot 4） | 思考時警報響、柵欄放下；工作多久，列車就開多久 |
+| **無限騎行** | 一台車在沒有盡頭的路上騎，**可以點、可以拖** | 油門跟著 Claude 走，龍頭歸你 |
 
 <table>
 <tr>
@@ -64,11 +66,37 @@ Claude 在想事情，天空轉陰；開始跑工具，就下起雷雨；做完�
 
 桌布掛在桌面圖示底下，不會擋到任何東西。被全螢幕或最大化的視窗蓋住時會自動暫停。
 
-**桌布可以點、可以拖（0.5.0 起）**：桌面圖示收起來的時候，在桌面空白處點一下或拖一下，會交給桌布，怎麼反應由主題決定（目前「無限騎行」有接：點左右換線、拖曳轉鏡頭看風景）。為了做到這件事，程式會旁聽滑鼠左鍵：只聽不攔截，桌面原本的行為不變；只有按在桌面上的那一下會交給桌布頁面，位置不記錄、不寫檔、不外傳。不想要的話，在 `%APPDATA%\vibing-wrapper\settings.json` 加 `"wallpaperPointer": false`。
+**從原始碼執行時，平交道要自己建置**：它是 Godot 4 的網頁匯出（約 60 MB），git 只放原始碼（`godot/crossing/`），步驟見 [themes/crossing/README.md](themes/crossing/README.md)；沒建置的話選它會是空白。從主題庫下載的不用建置。
 
-**平交道要自己建置**：它是 Godot 4 的網頁匯出（約 60 MB），git 只放原始碼（`godot/crossing/`），步驟見 [themes/crossing/README.md](themes/crossing/README.md)；沒建置的話選單裡選它會是空白。
+## 滑鼠互動
 
-### 自己做一個主題
+0.5.0 起，桌布收得到滑鼠。先把桌面圖示收起來（Ctrl+Alt+D），再到桌面空白處：
+
+| 動作 | 桌布收到的事件 | 無限騎行的反應 |
+|---|---|---|
+| 左鍵點一下 | `wp:click` | 點車子左邊／右邊換線 |
+| 按住左鍵拖曳（超過 6 px） | `wp:drag` | 繞著車轉鏡頭看風景，放開自動回正 |
+
+核心只負責通知「點了」「拖了」，是什麼意思由主題決定。目前只有「無限騎行」有接，其他桌布點了沒有反應。
+
+**什麼時候有作用**：桌面圖示收起來、桌布正在跑（沒被最大化或全螢幕的視窗蓋住），而且按在主螢幕的桌面上。
+
+**程式怎麼聽滑鼠**：桌布藏在桌面圖示後面，自己收不到滑鼠，所以由主程式用 Windows 的 Raw Input 旁聽。
+- 只聽、不攔截，桌面和其他程式的行為不變。不聽鍵盤。
+- 符合上面條件的那一下，才會交給本機的桌布頁面；位置不記錄、不寫檔、不外傳。
+
+**關掉它**：在 `%APPDATA%\vibing-wrapper\settings.json` 加 `"wallpaperPointer": false`，重開程式。
+
+**還沒測過**：目前只在 Windows 10、單螢幕、100% 縮放上實測過。其他環境點了沒反應或位置偏掉，請開 issue 並附上 `%APPDATA%\vibing-wrapper\debug.log`。
+
+想讓自己的主題接滑鼠，聽這兩個事件就好，寫法見 [themes/README.md](themes/README.md)：
+
+```js
+addEventListener('wp:click', e => { const { x, y } = e.detail; });
+addEventListener('wp:drag', e => { const { phase, dx, dy } = e.detail; });   // phase：start → move → end
+```
+
+## 自己做一個主題
 
 每種桌布是 `themes/` 底下的一個資料夾（`theme.json`＋頁面＋說明）。複製一個資料夾、改 `theme.json` 的名稱，
 齒輪選單的「桌布」就會多一個選項，不用改主程式。規格見 [themes/README.md](themes/README.md)。
@@ -101,41 +129,45 @@ Claude 在想事情，天空轉陰；開始跑工具，就下起雷雨；做完�
 1. 先 clone 到我指定的資料夾（沒指定就問我），安裝前先做資安檢查，把結論用幾句話告訴我：
    - 它會在本機開什麼 port、收什麼資料、有沒有連到外部網路
    - 它會寫哪些檔案（尤其是 ~/.claude/settings.json、~/.codex/hooks.json 的 hook 內容）
-   - package.json 的相依套件與 install script 有沒有可疑的地方
-2. 我同意之後再 npm install、npm start，並用 npm run shortcut 在桌面建捷徑。
-3. 請我點右上角齒輪 →「Claude 連動」（有用 Codex 的話也點「Codex 連動」）裝 hook，然後告訴我要重開哪些 session。
+   - 它怎麼旁聽滑鼠（src-tauri/src/pointer.rs）：有沒有攔截、記錄或外傳
+   - src-tauri/Cargo.toml 和 package.json 的相依套件有沒有可疑的地方
+2. 我同意之後，再從 Releases 下載最新的 VibingWrapper-*-tauri-win-x64.zip，解壓到同一個資料夾，執行 VibingWrapper.exe。
+3. 請我點右上角齒輪 →「設定」→「Claude 連動」（有用 Codex 的話也點「Codex 連動」）裝 hook，然後告訴我要重開哪些 session。
 注意：連動只對 Claude Code（CLI、Desktop 的 Code 分頁）和 Codex 有效，Claude Desktop 的一般對話沒有 hook，不會變天。
 ```
 
 ### 免安裝版
 
-1. 到 [Releases](https://github.com/youllook/VibingWrapper/releases/latest) 下載 `VibingWrapper-x.y.z-win-x64.zip`，解壓到任何地方（會解出一個 `VibingWrapper-x.y.z` 資料夾）。
+1. 到 [Releases](https://github.com/youllook/VibingWrapper/releases/latest) 下載 `VibingWrapper-x.y.z-tauri-win-x64.zip`（約 2 MB），右鍵 →「全部解壓縮」到一般資料夾。
 2. 執行 `VibingWrapper.exe`。程式沒有簽章，Windows 跳出「Windows 已保護您的電腦」的話，按「其他資訊」→「仍要執行」。
-3. 點右上角齒輪 →「Claude 連動」→ 點一下，自動把 hook 加進 `~/.claude/settings.json`（原檔會先備份成 `settings.json.vibing-backup`，已有的設定都會保留）。
+3. 點右上角齒輪 →「設定」→「Claude 連動」，自動把 hook 加進 `~/.claude/settings.json`（原檔會先備份成 `settings.json.vibing-backup`，已有的設定都會保留）。
 4. 重開 Claude Code，開始工作，天空就會跟著變。
+5. 想換桌布：齒輪 →「桌布」→「主題庫」。
 
-不需要 Node.js，七種桌布（含 Godot 做的平交道）都包在裡面。只想試看看桌布、不用 Claude Code 的話，可以下載 `-lite` 精簡版：只帶「基礎版」（低飽和山霧＋正中間即時顯示每個 session 的狀態，右下有除錯資訊），其他桌布從齒輪 →「桌布」→「主題庫」裝。
+不需要 Node.js，但需要 Microsoft Edge WebView2（Windows 10／11 大多已內建）。
 
-**解除安裝**：齒輪 →「解除安裝」，或 Windows 設定 →「已安裝的應用程式」→ VibingWrapper → 解除安裝（第一次執行後就會出現在那裡）。會移除 Claude Code 裡我們的 hook（其他設定不動）、關掉開機自動啟動，程式關閉後刪掉 `%APPDATA%ibing-wrapper` 和程式檔案。
+**解除安裝**：齒輪 →「設定」→「解除安裝」，或 Windows 設定 →「已安裝的應用程式」→ VibingWrapper → 解除安裝（第一次執行後就會出現在那裡）。會移除 Claude Code 裡我們的 hook（其他設定不動）、關掉開機自動啟動，程式關閉後刪掉 `%APPDATA%\vibing-wrapper` 和程式檔案。
 
 ### 從原始碼執行
 
-需要：Windows 10／11、[Node.js](https://nodejs.org/) 18 以上、[Claude Code](https://claude.com/claude-code)。
+需要：Windows 10／11、[Node.js](https://nodejs.org/) 18 以上、[Rust](https://www.rust-lang.org/tools/install)（含 Visual Studio C++ Build Tools）。
 
 ```bash
 git clone https://github.com/youllook/VibingWrapper.git
 cd VibingWrapper
 npm install
-npm start
+npx tauri build
 ```
 
-`npm run shortcut` 會在桌面建立捷徑。系統匣選單可以設定開機自動啟動。
+第一次編譯要幾分鐘，完成後執行 `src-tauri/target/release/VibingWrapper.exe`，它會直接讀 repo 裡的 `themes/`。有些比較重的主題（包括無限騎行）從原始碼執行時不會列出來，請從主題庫下載。
 
-**自己打包**：`npm run dist` 用 electron-builder 打包成 `dist/VibingWrapper-x.y.z-win-x64.zip`（就是 Releases 上那個檔案，裡面一層 `VibingWrapper-x.y.z/` 資料夾；`npm run dist:lite` 是精簡版）。平交道的 Godot 匯出檔不在 git 裡，要先照 [themes/crossing/README.md](themes/crossing/README.md) 匯出，不然打包出來會少這一種。
+**自己打包**：`npm run dist:tauri` 會編譯並打包成 `dist/VibingWrapper-x.y.z-tauri-win-x64.zip`，就是 Releases 上那個檔案。
+
+**舊的 Electron 版**：`npm start` 還能跑，但沒有滑鼠互動，也不再發布。
 
 ## 接上 Claude Code
 
-齒輪選單的「Claude 連動」可以一鍵安裝（見上面「免安裝版」）。想自己改的話：VibingWrapper 在本機 `127.0.0.1:47321` 收 Claude Code 的 hook 事件。把下面這段合併進 `~/.claude/settings.json` 的 `hooks`（已經有 hooks 的話，加進對應的陣列，不要整段覆蓋）：
+齒輪 →「設定」→「Claude 連動」可以一鍵安裝（見上面「免安裝版」）。想自己改的話：VibingWrapper 在本機 `127.0.0.1:47321` 收 Claude Code 的 hook 事件。把下面這段合併進 `~/.claude/settings.json` 的 `hooks`（已經有 hooks 的話，加進對應的陣列，不要整段覆蓋）：
 
 ```json
 {
@@ -160,15 +192,18 @@ VibingWrapper 沒開的時候，curl 1 秒逾時就安靜放棄，不會拖慢 C
 
 | 路徑 | 內容 |
 |---|---|
-| `main.js` | Electron 主程序：HUD 視窗、系統匣、設定 |
+| `src-tauri/src/main.rs` | 主程式（Tauri 2）：HUD 視窗、系統匣、設定、快捷鍵 |
+| `src-tauri/src/bridge.rs` | 收 hook 事件 → 每個 session 的狀態 → 合成天氣；也負責提供 `themes/` 頁面與主題清單 |
+| `src-tauri/src/hooks.rs` | 「Claude 連動」「Codex 連動」：把 hook 補進 `~/.claude/settings.json`、`~/.codex/hooks.json` |
+| `src-tauri/src/wallpaper.rs` | 把桌布視窗掛到桌面圖示底下（WorkerW） |
+| `src-tauri/src/pointer.rs` | 旁聽桌面上的滑鼠左鍵，交給桌布頁面 |
+| `themes/wp-input.js` | 把按下／移動／放開整理成 `wp:click`、`wp:drag`，由主程式注入桌布頁 |
+| `src-tauri/src/store.rs`、`updater.rs`、`desk.rs` | 主題庫、自動更新、收桌面 |
 | `prototype/hud.html` | 右上角的 AI 狀態圖示＋齒輪選單 |
-| `tools/claude-bridge.js` | 收 hook 事件 → 每個 session 的狀態 → 合成天氣 → `%APPDATA%\vibing-wrapper\state.json`；也負責提供 `themes/` 頁面與主題清單 |
-| `tools/claude-hooks.js` | 齒輪「Claude 連動」：把 hook 補進 `~/.claude/settings.json` |
-| `tools/wallpaper.js`、`attach-wallpaper.ps1` | 把桌布視窗掛到桌面圖示底下（WorkerW） |
-| `themes/<id>/` | 每種桌布一個資料夾：`theme.json`、`index.html`（單一 WebGL shader）、`README.md`；現有 `weather`、`sea`、`ocean`、`paddy`、`crossing` |
+| `themes/<id>/` | 每種桌布一個資料夾：`theme.json`、頁面、說明 |
 | `godot/crossing/` | 平交道的 Godot 4 原始碼（場景全用程式生成，`shell.html` 是網頁外殼） |
 | `themes/demo.html` | 調參數用的預覽頁：選主題、切狀態、拉時間軸看日夜 |
-| `tools/desktop-icons.*`、`boss-key.js` | 收桌面、老闆鍵 |
+| `main.js`、`tools/*.js` | 舊的 Electron 版（`tools/` 裡的說明頁、主題庫頁和翻譯，兩版共用） |
 
 ## 致謝
 
