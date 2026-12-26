@@ -159,7 +159,7 @@ npm install
 npx tauri build
 ```
 
-第一次編譯要幾分鐘，完成後執行 `src-tauri/target/release/VibingWrapper.exe`，它會直接讀 repo 裡的 `themes/`。有些比較重的主題（包括無限騎行）從原始碼執行時不會列出來，請從主題庫下載。
+第一次編譯約 5 到 20 分鐘，完成後執行 `src-tauri/target/release/VibingWrapper.exe`，它會直接讀 repo 裡的 `themes/`。有些比較重的主題（包括無限騎行）從原始碼執行時不會列出來，請從主題庫下載。
 
 **自己打包**：`npm run dist:tauri` 會編譯並打包成 `dist/VibingWrapper-x.y.z-tauri-win-x64.zip`，就是 Releases 上那個檔案。
 

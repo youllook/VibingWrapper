@@ -156,7 +156,7 @@ npm install
 npx tauri build
 ```
 
-The first build takes a few minutes. Then run `src-tauri/target/release/VibingWrapper.exe`; it reads `themes/` straight from the repo. Some heavier themes (Endless Ride among them) are left out of the list when running from source; download those from the theme library.
+The first build takes roughly 5 to 20 minutes. Then run `src-tauri/target/release/VibingWrapper.exe`; it reads `themes/` straight from the repo. Some heavier themes (Endless Ride among them) are left out of the list when running from source; download those from the theme library.
 
 **Build the zip yourself**: `npm run dist:tauri` compiles and packages `dist/VibingWrapper-x.y.z-tauri-win-x64.zip`, the same file as on Releases.
 
